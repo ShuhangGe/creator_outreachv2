@@ -1,3 +1,19 @@
+"""
+AI Reply pipeline (AI-only) implementing Nodes 1–9 from AIapi.txt via LangGraph.
+
+Pipeline overview:
+1) InputValidation: validate required fields and supported status
+2) ContextEnrichment: stub enrichment (e.g., coerce budget to number)
+3) ContentAnalysis: parse price/intent/tracking/links and safety checks
+4) Decision: business rules → next status + dispatch.reason_code/detail
+5) TemplateSelector: map reason_code to a static template
+6) MessageGenerator: optional OpenAI JSON Schema message generation; fallback templates
+7) Output: success envelope per spec
+8) Error: unified error envelope per spec
+
+Note: Status routing is performed inside the Decision node to keep the graph minimal.
+This module exposes a single entrypoint function: ai_reply(request: dict) -> dict.
+"""
 from __future__ import annotations
 
 import os
@@ -30,6 +46,18 @@ except Exception:
 # -----------------------------
 
 class ReplyState(TypedDict, total=False):
+    """Graph state exchanged between LangGraph nodes.
+
+    Keys:
+    - request: original input per AIapi.txt
+    - status, delivery, payload: current working context
+    - analysis: parsed signals from ContentAnalysis (price, intents, links, tracking)
+    - decision: output of Decision node (status + dispatch)
+    - parsed: structured fields to return (quote_price, tracking_no, draft_link, ...)
+    - message: generated message (subject/body_text/body_html/channel/provider)
+    - error: error envelope payload when encountered
+    - model_meta: metadata for the model/runtime
+    """
     request: Dict[str, Any]
     status: str
     delivery: Dict[str, Any]
@@ -93,6 +121,14 @@ def _extract_first(pattern: str, text: str, flags: int = re.IGNORECASE) -> Optio
 
 
 def _parse_price(text: str) -> Dict[str, Any]:
+    """Parse common price formats from free-form text.
+
+    Supported examples:
+    - "$350"
+    - "350 USD"
+    - "USD 350"
+    Returns { quote_price: float, currency: "USD" } when found.
+    """
     if not text:
         return {}
     # $350 or 350 USD or USD 350
@@ -116,6 +152,7 @@ def _parse_price(text: str) -> Dict[str, Any]:
 
 
 def _parse_tracking(text: str) -> Dict[str, Any]:
+    """Parse rough tracking number patterns (UPS-like / USPS-like)."""
     if not text:
         return {}
     # Very rough patterns
@@ -132,6 +169,7 @@ def _parse_tracking(text: str) -> Dict[str, Any]:
 
 
 def _parse_links(text: str) -> Dict[str, Any]:
+    """Parse draft/video links and ads code heuristically from text."""
     if not text:
         return {}
     url = _extract_first(r"(https?://\S+)", text)
@@ -152,6 +190,7 @@ def _parse_links(text: str) -> Dict[str, Any]:
 
 
 def _detect_intents(text: str) -> Dict[str, Any]:
+    """Detect simple accept/decline intents from text."""
     if not text:
         return {"accept_intent": False, "decline_intent": False}
     t = text.lower()
@@ -387,6 +426,12 @@ def _template_for(reason_code: str, state: ReplyState) -> Optional[Dict[str, Any
 # -----------------------------
 
 def node_input_validation(state: ReplyState) -> ReplyState:
+    """Node 1: InputValidation.
+
+    - Validate required top-level fields and delivery.channel
+    - Ensure status is supported by current pipeline
+    - On failure, set state.error (INVALID_INPUT/UNSUPPORTED_STATUS)
+    """
     req = state.get("request", {})
     ticket_id = req.get("ticket_id")
     campaignkey = req.get("campaignkey")
@@ -412,6 +457,10 @@ def node_input_validation(state: ReplyState) -> ReplyState:
 
 
 def node_context_enrichment(state: ReplyState) -> ReplyState:
+    """Node 2: ContextEnrichment.
+
+    Stub enrichment/coercion. If brand.budget_max is a numeric string, coerce to float.
+    """
     # Stub: keep as-is, but ensure dict presence
     payload = state.get("payload", {}) or {}
     brand = payload.get("brand") or {}
@@ -428,6 +477,12 @@ def node_context_enrichment(state: ReplyState) -> ReplyState:
 
 
 def node_content_analysis(state: ReplyState) -> ReplyState:
+    """Node 4: ContentAnalysis.
+
+    - Parse price/intent/tracking/links from payload.text
+    - Safety checks: sensitive markers, negotiation turn limit, >40% budget guard
+    - On tripwire, set state.error = HUMAN_REVIEW_REQUIRED
+    """
     payload = state.get("payload", {})
     text = (payload.get("text") or "").strip()
     analysis: Dict[str, Any] = {}
@@ -466,6 +521,12 @@ def node_content_analysis(state: ReplyState) -> ReplyState:
 
 
 def node_decision(state: ReplyState) -> ReplyState:
+    """Node 5: Decision.
+
+    Apply business rules across statuses to produce next status and dispatch.reason_code.
+    Covers connecting, negotiating, sample_requesting, shipment_awaiting, sample_shipped,
+    sample_delivered, draft_submitted, post_pending, posted, end.
+    """
     status = state.get("status")
     payload = state.get("payload", {})
     analysis = state.get("analysis", {})
@@ -609,6 +670,10 @@ def node_decision(state: ReplyState) -> ReplyState:
 
 
 def node_template_selector(state: ReplyState) -> ReplyState:
+    """Node 6: TemplateSelector.
+
+    Map decision.dispatch.reason_code to a static template when applicable.
+    """
     decision = state.get("decision", {})
     rc = _safe_get(state, "decision.dispatch.reason_code")
     if rc:
@@ -619,6 +684,11 @@ def node_template_selector(state: ReplyState) -> ReplyState:
 
 
 def node_message_generator(state: ReplyState) -> ReplyState:
+    """Node 7: MessageGenerator.
+
+    If OpenAI is configured, generate via JSON Schema; otherwise, use templates.
+    Ensures channel/provider defaults and chat_id for Feishu.
+    """
     decision = state.get("decision", {})
     rc = _safe_get(state, "decision.dispatch.reason_code")
     # If already templated, optionally enhance with LLM. Otherwise attempt LLM first.
@@ -641,6 +711,10 @@ def node_message_generator(state: ReplyState) -> ReplyState:
 
 
 def node_output(state: ReplyState) -> ReplyState:
+    """Node 8: Output.
+
+    Build success envelope with optional parsed/message and model_meta.
+    """
     req = state.get("request", {})
     data: Dict[str, Any] = {
         "ticket_id": req.get("ticket_id"),
@@ -659,6 +733,10 @@ def node_output(state: ReplyState) -> ReplyState:
 
 
 def node_error(state: ReplyState) -> ReplyState:
+    """Node 9: Error.
+
+    Build unified error envelope with ticket_id, code, message.
+    """
     req = state.get("request", {})
     err = state.get("error") or {}
     if "ticket_id" not in err:
