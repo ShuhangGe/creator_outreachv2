@@ -1,0 +1,375 @@
+AI tools Outreach V2
+
+二、Conversation Agent Reply —— 多轮对话 Agent
+（服务名：ai/agent/reply）
+场景
+￮在达人沟通流程中，AI Agent 根据当前全局 status、输入上下文（payload）自动生成下一条沟通消息，并返回新的全局状态。
+￮AI 负责管理全局状态机：接收 status 输入 → 生成对应消息 → 输出新的 status。
+￮后端调用本接口获取文案和状态，负责落库、分发消息、推进流程。
+•全局状态机节点（9 个典型场景，由status定义）：
+a.connecting —— 首次沟通/询价
+b.negotiating —— 多轮砍价
+c.sample_requesting —— 申样邀请
+d.shipment_awaiting  —— 待寄样/待出库阶段
+e.sample_shipped —— 发货运输答疑
+f.sample_delivered —— 已到货进入催稿
+g.draft_submitted —— 草稿收稿 → 品牌审核
+h.post_pending —— 催发布
+i.posted —— 已发布
+j.end —— 结项致谢
+•AI 工具包需要：
+￮根据输入选择合适的模板（tpl_xxx）。
+￮生成对应消息（邮件/飞书/WhatsApp）。
+￮输出全局 status（由 AI 管理），供后端推进流程。
+调用 API
+•端点：POST /ai/agent/reply
+•调用方：后端（当流程进入对话节点时触发）
+•入参：
+Header
+•X-Idempotency-Key（必填）：防重复调用
+Body（JSON Schema）
+ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+JSON
+{
+  "ticket_id": "string",           // 首发email没有，其他必填：工单/会话ID（Zoho Desk或内部）
+  "campaignkey": "string",         // 必填：商单ID
+  "creator_id": "string",          // 必填：达人ID
+  "status": "string",              // 必填：当前全局状态（connecting|negotiating|...）
+
+  "delivery":{
+      "channel": "email|feishu|whatsapp",         // 必填：体裁/渠道
+      "provider": "zoho_campaigns|feishu_im|whatsapp_cloud",  // 可选：发送服务商（不传则按channel默认映射）
+      "chat_id": "string"               // 可选：仅当 channel=feishu 时需要
+      "template_key": "string",        // 可选：后端传入的模板ID（Zoho模板/飞书文案模板等）
+      "substep": "string"             // 可选：细分后端执行步骤标识，如 shipment.track_info / brief.remind 等
+    },
+    
+  "payload": {
+    "text": "My rate is 350 USD for one TikTok video.",  // 来信文本（分析时用）
+    "history": [                   // 历史对话/人工反馈片段（简化：仅content必要）
+      { "content": "string" }
+    ],
+    "brand": {
+      "brand_id": "string",
+      "budget_max": "number"       // 若缺失，AI可在 Context Enrichment Node 里通过MySQL补齐
+    },
+    "creator": {
+      "profile": "string",
+      "state": "string",
+      "tags": ["string"]
+    },
+
+    "pricing_rule": {                      // 后端的业务判定/价格路径指令（来自你描述的分支）
+      "has_bargained": "boolean",
+      "quote_price": "300",         // 传入后端的业务判定/价格
+      "price_rule": "string",      // e.g. "use_creator_price", "use_brand_budget", "ask_creator_minus_30"
+      "decision_note": "string"    // 后端判定说明，AI用于生成更贴切的措辞
+    },
+
+    "tap": {                       // 申样/TAP 相关
+      "link": "string",
+      "tap_status": "string"           // e.g. pending|applied|approved（可来自后端轮询）
+    },
+
+    "logistics": {                 // 物流/Tracking 相关
+      "carrier": "string",
+      "tracking_no": "string",
+      "eta": "string",
+      "delivered_at": "string",    // 如果已到货（由后端or外部查询提供）
+      "logistics_status": "string"
+    },
+
+    "posted_info": {               // 发布/上刊信息
+      "deadline": "string",
+      "caption": "string",
+      "hashtag": "string",
+      "ads_code": "string",
+      "video_link": "string"
+    },
+
+    "feedback": {                  // 人工反馈（可选）
+      "action": "accept|reject|revise",
+      "comment": "string"
+    }
+  }
+}
+•出参：status、message（subject/body_text/body_html）、reason_code、reason_detail
+
+•AI 工具 dispatch 里的 reason_code 与 reason_detail 的对应关系：
+
+Click the image to view the sheet.
+不同场景成功的出参
+A. General Outreach（公有库建联）
+A1. 首封建联邮件（connecting）
+•后端步骤：Zoho 同步联系人后 → 进入“自动发送首次建联邮件”
+•AI 接口：POST /ai/agent/reply
+•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+•输出（成功）（输出报价）：
+JSON
+{
+  "ok": true,
+  "data": {
+    "ticket_id": "t_555",
+    "campaignkey": "c_123",
+    "creator_id": "cr_001",
+    "status": "negotiating",
+    "dispatch": {
+      "reason_code": "PARSE",
+      "reason_detail": "Parse quotation price"
+    },
+    "parsed": {
+      "quote_price": 350,
+      "currency": "USD"
+    },
+    "model_meta": { "ver": "langgraph:v0.3+llm", "ts": "2025-09-02T10:00:00Z" }
+  }
+}
+•可能错误：INVALID_INPUT、HUMAN_REVIEW_REQUIRED（敏感词）、GENERATION_FAILED
+A2. 分析达人回复 & 决定下一步（negotiating / connecting）
+•后端步骤：Zoho Desk webhook 拉到邮件正文后触发
+•AI 接口：POST /ai/agent/reply
+•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+•输出（成功）（示例一：还价）：
+JSON
+{
+  "ok": true,
+  "data": {
+    "ticket_id": "t_555",
+    "campaignkey": "c_123",
+    "creator_id": "cr_001",
+    "status": "negotiating",
+    "dispatch": {
+      "reason_code": "COUNTER_OFFER",
+      "reason_detail": "Creator quoted 350; proposing 300 as counter per backend rule."
+    },
+    "message": {
+      "subject": "Re: Collaboration proposal",
+      "body_text": "Hi, thanks for the quote. Based on our budget, we can proceed at 300 USD for one TikTok video. If that works, we can move forward immediately.",
+      "body_html": "<p>Hi, thanks for the quote. Based on our budget, we can proceed at <b>300 USD</b> for one TikTok video. If that works, we can move forward immediately.</p>",
+      "channel": "email",
+      "provider": "zoho_campaigns"
+    },
+    "model_meta": {
+      "ver": "langgraph:v0.3+llm",
+      "ts": "2025-09-02T10:12:00Z"
+    }
+  }
+}
+•输出（成功）（示例二：对方接受）：
+JSON
+{
+  "ok": true,
+  "data": {
+    "ticket_id": "t_555",
+    "campaignkey": "c_123",
+    "creator_id": "cr_001",
+    "status": "sample_requesting",
+    "dispatch": {
+      "reason_code": "NEGOTIATION_ACCEPT",
+      "reason_detail": "Offer accepted. Move to sample requesting; backend to fetch TAP link."
+    },
+    "model_meta": { "ver": "langgraph:v0.3+llm", "ts": "2025-09-02T10:06:00Z" }
+  }
+}
+•可能错误：HUMAN_REVIEW_REQUIRED（>40% 超预算、法务条款）、GENERATION_FAILED
+
+B. Campaign Outreach（商单流程）
+下列均调用同一个接口：POST /ai/agent/reply，区别在于 status + delivery + payload。
+B1. 发申样邀请（sample_requesting）
+•触发：价格达成后
+•输出（成功）：
+￮status: sample_requesting
+￮dispatch: SAMPLE_INVITE（detail：已发送 TAP 链接 / 已索取邮寄地址）
+￮message: 邮件文案
+•可能错误：TAB_FAILED（必须 TAP 但 link 缺）、INVALID_INPUT、GENERATION_FAILED
+B2. 待寄样 / 催商家处理（shipment_awaiting）
+•触发：达人已在 TAP 申请 / 或需要商家侧动作
+•入参（飞书群提醒商家）：
+•{
+  "ticket_id":"t_200",
+  "campaignkey":"c_123",
+  "creator_id":"cr_001",
+  "status":"shipment_awaiting",
+  "delivery":{"channel":"feishu","provider":"feishu_im","chat_id":"oc_xxx","template_key":"tpl_brand_ping_feishu"},
+  "payload":{"tap":{"tap_status":"approved"}}
+}
+•输出（成功）：
+￮status: shipment_awaiting
+￮dispatch: BRAND_PING（已在商家群提醒备货/核对信息）
+￮message: 飞书群短消息
+•可能错误：INVALID_INPUT
+B3. 已发货阶段（sample_shipped）
+•触发：已产生 Tracking / 已确认发货
+•入参（通知达人发货+ETA+Brief）：
+•{
+  "ticket_id":"t_210",
+  "campaignkey":"c_123",
+  "creator_id":"cr_001",
+  "status":"sample_shipped",
+  "delivery":{"channel":"email","provider":"zoho_campaigns","template_key":"tpl_shipment_update"},
+  "payload":{"logistics":{"carrier":"USPS","tracking_no":"9400...","eta":"2025-09-05"}}
+}
+•输出（成功）：
+￮status: sample_shipped
+￮dispatch: SHIPMENT_UPDATE（已告知发货与 ETA）
+￮message: 邮件文案
+•可能错误：SHIPPING_STATUS_FAILED（必须有 tracking 却没有）
+B4. 已到货与催稿（sample_delivered）
+•触发：物流签收/达人确认到货/定时器催稿
+•入参（首次确认/催稿）：
+•{
+  "ticket_id":"t_300",
+  "campaignkey":"c_123",
+  "creator_id":"cr_001",
+  "status":"sample_delivered",
+  "delivery":{"channel":"email","provider":"zoho_campaigns","template_key":"tpl_reminder"},
+  "payload":{"logistics":{"delivered_at":"2025-09-03"}}
+}
+•输出（成功）：
+￮status: sample_delivered
+￮dispatch:
+▪DELIVERY_CONFIRM_CHECK（向达人确认是否收到），或
+▪REMINDER（D1/D3/D7 催稿，detail 写清哪一次）
+￮message: 邮件文案
+•可能错误：GENERATION_FAILED
+B5. 收稿与品牌审核（draft_submitted）
+•触发：达人回草稿 / 品牌审核
+•入参（收稿回执）：
+•{
+  "ticket_id":"t_350",
+  "campaignkey":"c_123",
+  "creator_id":"cr_001",
+  "status":"draft_submitted",
+  "delivery":{"channel":"email","provider":"zoho_campaigns","template_key":"tpl_draft_received_ack"},
+  "payload":{"text":"Here is the draft: https://..."}
+}
+•输出（成功）：
+￮status: draft_submitted
+￮dispatch: DRAFT_RECEIVED
+￮message: 收稿回执邮件
+•入参（品牌给修改点回达人）：template_key = tpl_draft_change_request
+￮输出：status 默认 draft_submitted；若涉及加价协商，AI 可回 negotiating
+•可能错误：HUMAN_REVIEW_REQUIRED（法务/敏感）、GENERATION_FAILED
+B6. 待发布（post_pending）
+•触发：品牌审核通过
+•入参（发布指引/素材要求/广告码）：
+•{
+  "ticket_id":"t_400",
+  "campaignkey":"c_123",
+  "creator_id":"cr_001",
+  "status":"post_pending",
+  "delivery":{"channel":"email","provider":"zoho_campaigns","template_key":"tpl_post_ready"},
+  "payload":{"posted_info":{"deadline":"2025-09-10","caption":"...","hashtag":"...","ads_code":"..."}}
+}
+•输出（成功）：
+￮status: post_pending
+￮dispatch: POST_READY
+￮message: 邮件文案
+•入参（催发布）：template_key = tpl_reminder（detail 写“临近/到期”）
+￮输出：dispatch.reason_code = POST_REMINDER（或统一用 REMINDER，detail 说明“催发布”）
+•可能错误：GENERATION_FAILED
+B7. 已发布（posted）
+•触发：达人回链&广告码 / 系统抓取到
+•入参（解析 & 回执）：
+•{
+  "ticket_id":"t_450",
+  "campaignkey":"c_123",
+  "creator_id":"cr_001",
+  "status":"posted",
+  "delivery":{"channel":"email","provider":"zoho_campaigns","template_key":"tpl_post_capture_ack"},
+  "payload":{"text":"Here is the video link https://... and ads code ..."}
+}
+•输出（成功）：
+￮status: posted
+￮dispatch: PUBLISH_CAPTURE（detail：已提取链接/ads code）
+￮message: 回执/感谢文案或另行用 CLOSE_THANKS
+•可能错误：GENERATION_FAILED
+B8. 结项感谢（end）
+•触发：发布后进入收尾
+•入参：
+•{
+  "ticket_id":"t_500",
+  "campaignkey":"c_123",
+  "creator_id":"cr_001",
+  "status":"posted",
+  "delivery":{"channel":"email","provider":"zoho_campaigns","template_key":"tpl_thanks"},
+  "payload":{}
+}
+•输出（成功）：
+￮status: end
+￮dispatch: CLOSE_THANKS
+￮message: 致谢/对账提示
+
+失败
+JSON
+{
+  "ok": false,
+  "error": {
+    "ticket_id": "t_666",            // 保留 ticket_id 以便追踪
+    "code": "HUMAN_REVIEW_REQUIRED", // 错误码
+    "message": "包含敏感词，需人工审核"
+  }
+}
+•Error-Code 对应关系：
+INVALID_INPUT → 输入校验 Node（如果 ticket_id 缺失、JSON 格式不对）。
+UNSUPPORTED_STATUS → Status Router Node（收到一个没定义的 status）。
+GENERATION_FAILED → LLM 调用 Node（模型没生成出结果）。
+TAB_FAILED → 没有拿到后台tab样本申请link。
+SHIPPING_STATUS_FAILED → tracking 不到shipping状态。
+HUMAN_REVIEW_REQUIRED → 内容审核 Node：
+￮文本包含敏感词（走过敏感词检测子流程）。
+￮达人报价远超预算（超过设定阈值，例如 40%）。
+￮触发“法务敏感条款”（走正则/规则匹配）。
+INTERNAL_ERROR → 兜底错误（未捕获的异常）。
+执行流程
+1. Input Node
+•接收input字段（ticket_id, campaign_id, creator_id, status, channel, payload）。
+•做输入校验：必填字段是否存在。
+•如果缺失 → 跳转到 Error Node，返回 INVALID_INPUT。
+2. Context Enrichment Node
+•通过 MySQL 获取历史预算 → 接内部mysql数据库。
+•只要传 brand_id (知道是哪个品牌)
+•AI 工具自己补充内容。
+3. Status Router Node
+•根据 status 决定走哪一条子流程：
+￮connecting → 首封询价逻辑
+￮negotiating → 砍价逻辑
+￮sample_requesting → 发申样邀请逻辑
+￮shipment_awaiting/sample_shipped → 发货答疑逻辑
+￮sample_delivered → 催稿逻辑
+￮draft_submitted → 收稿确认逻辑
+￮post_pending → 催发布逻辑
+￮posted → 结项致谢逻辑
+•如果传入的 status 不在枚举里 → 跳转到 Error Node，返回 UNSUPPORTED_STATUS。
+4. Content Analysis Node
+•输入：payload.text / payload.history / payload.feedback
+•处理：
+￮LLM 分析达人回复意图（接受 / 还价 / 澄清 / 拒绝）。
+￮敏感词检测（正则+词典+LLM classifier）。
+•如果触发敏感词、法务条款、超预算 40% → 跳转到 Error Node，返回 HUMAN_REVIEW_REQUIRED。
+5. Decision Node（业务逻辑判断）
+•输入：品牌预算（payload.brand.budget_max）、达人历史报价（payload.creator.history_price）、AI 解析意图。
+•输出：下一步 dispatch.reason_code 和目标 status。
+￮例：creator_offer=350, budget=300 → 输出 reason_code=COUNTER_OFFER，status=negotiating。
+6. Template Selector Node
+•根据 reason_code 选择合适的消息模板：
+￮ASK_QUOTE → tpl_connecting_email
+￮COUNTER_OFFER → tpl_nego_counter_offer
+￮ACCEPT → tpl_nego_accept
+￮SAMPLE_INVITE → tpl_sample_invite
+￮…
+•模板既可以是静态模版库，也可以通过 LLM few-shot 动态填充。
+7. Message Generator Node （不同reason_code 对应不同的 prompt，进llm）
+•输入：reason_code、payload、选中的 prompt 模板 ID。
+•逻辑：
+￮根据 reason_code 选择对应的 prompt 模板（如 tpl_connecting_email、tpl_nego_counter_offer）。
+￮将 payload（品牌预算、达人回复、历史对话等）填充到模板中。
+￮如果有 payload.feedback，则在原 prompt 基础上追加 feedback.comment 作为指令，指导llm生成结果。
+￮调用 LLM（如 Llama2 / Qwen / GPT4All）生成 subject / body_text / body_html。
+￮输出时套用固定格式，避免 LLM 自由生成导致风格不统一。
+•异常处理：
+￮如果 LLM 生成失败（返回空、超时、崩溃），则跳转到 Error Node，返回："GENERATION_FAILED"
+8. Output Node
+•聚合结果，返回标准 JSON
+9. Error Node
+•统一封装错误输出
