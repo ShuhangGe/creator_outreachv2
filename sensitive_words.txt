@@ -1,0 +1,25 @@
+# Sensitive words for content filtering
+# Add one word/phrase per line
+
+# Financial scams
+guaranteed money
+get rich quick
+easy money
+miracle investment
+
+# Inappropriate content
+explicit content
+adult content
+inappropriate material
+
+# Spam indicators
+urgent action required
+limited time offer
+act now
+exclusive deal
+
+# Legal concerns
+guaranteed results
+medical claims
+cure disease
+weight loss guarantee

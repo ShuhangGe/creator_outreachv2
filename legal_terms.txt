@@ -1,0 +1,26 @@
+# Legal sensitive terms
+# Add one term per line
+
+# Contract terms that require legal review
+binding agreement
+legal obligation
+liability waiver
+indemnification
+non-disclosure
+intellectual property rights
+exclusive rights
+termination clause
+
+# Financial guarantees
+money back guarantee
+risk-free investment
+guaranteed returns
+no-loss policy
+
+# Medical/health claims
+medical advice
+health guarantee
+cure
+treatment
+diagnosis
+therapeutic claims

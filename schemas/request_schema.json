@@ -1,0 +1,156 @@
+{
+  "type": "object",
+  "properties": {
+    "ticket_id": {
+      "type": ["string", "null"],
+      "description": "工单/会话ID（首发email可为空）"
+    },
+    "campaignkey": {
+      "type": "string",
+      "description": "商单ID"
+    },
+    "creator_id": {
+      "type": "string",
+      "description": "达人ID"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["connecting", "negotiating", "sample_requesting", "shipment_awaiting", "sample_shipped", "sample_delivered", "draft_submitted", "post_pending", "posted", "end"],
+      "description": "当前全局状态"
+    },
+    "delivery": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "enum": ["email", "feishu", "whatsapp"],
+          "description": "通信渠道"
+        },
+        "provider": {
+          "type": ["string", "null"],
+          "enum": ["zoho_campaigns", "feishu_im", "whatsapp_cloud", null],
+          "description": "发送服务商"
+        },
+        "chat_id": {
+          "type": ["string", "null"],
+          "description": "飞书群ID（仅channel=feishu时需要）"
+        },
+        "template_key": {
+          "type": ["string", "null"],
+          "description": "模板ID"
+        },
+        "substep": {
+          "type": ["string", "null"],
+          "description": "细分执行步骤标识"
+        }
+      },
+      "required": ["channel"],
+      "additionalProperties": false
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": ["string", "null"],
+          "description": "来信文本内容"
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "content": {"type": "string"}
+            },
+            "required": ["content"],
+            "additionalProperties": false
+          },
+          "description": "历史对话记录",
+          "default": []
+        },
+        "brand": {
+          "type": "object",
+          "properties": {
+            "brand_id": {"type": ["string", "null"]},
+            "budget_max": {"type": ["number", "null"]}
+          },
+          "additionalProperties": true,
+          "default": {}
+        },
+        "creator": {
+          "type": "object",
+          "properties": {
+            "profile": {"type": ["string", "null"]},
+            "state": {"type": ["string", "null"]},
+            "tags": {
+              "type": "array",
+              "items": {"type": "string"},
+              "default": []
+            }
+          },
+          "additionalProperties": true,
+          "default": {}
+        },
+        "pricing_rule": {
+          "type": "object",
+          "properties": {
+            "has_bargained": {"type": ["boolean", "null"]},
+            "quote_price": {"type": ["string", "number", "null"]},
+            "price_rule": {"type": ["string", "null"]},
+            "decision_note": {"type": ["string", "null"]}
+          },
+          "additionalProperties": true,
+          "default": {}
+        },
+        "tap": {
+          "type": "object",
+          "properties": {
+            "link": {"type": ["string", "null"]},
+            "tap_status": {"type": ["string", "null"]}
+          },
+          "additionalProperties": true,
+          "default": {}
+        },
+        "logistics": {
+          "type": "object",
+          "properties": {
+            "carrier": {"type": ["string", "null"]},
+            "tracking_no": {"type": ["string", "null"]},
+            "eta": {"type": ["string", "null"]},
+            "delivered_at": {"type": ["string", "null"]},
+            "logistics_status": {"type": ["string", "null"]}
+          },
+          "additionalProperties": true,
+          "default": {}
+        },
+        "posted_info": {
+          "type": "object",
+          "properties": {
+            "deadline": {"type": ["string", "null"]},
+            "caption": {"type": ["string", "null"]},
+            "hashtag": {"type": ["string", "null"]},
+            "ads_code": {"type": ["string", "null"]},
+            "video_link": {"type": ["string", "null"]}
+          },
+          "additionalProperties": true,
+          "default": {}
+        },
+        "feedback": {
+          "type": ["object", "null"],
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": ["accept", "reject", "revise"]
+            },
+            "comment": {"type": "string"}
+          },
+          "required": ["action", "comment"],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "default": {}
+    }
+  },
+  "required": ["campaignkey", "creator_id", "status", "delivery", "payload"],
+  "additionalProperties": false
+}

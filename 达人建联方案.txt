@@ -1,1207 +1,1535 @@
 达人建联方案
+
 目标
+
 根据现有达人库和第三方API（ZOHO、飞书、TAP等），实现每个商家campaign的达人建联过程。该文档只考虑最快速实现、且能端到端打通达人建联的方案（backend+AI实现）。方案将根据达人建联 PRD里的流程图按步骤实现功能。
+
 注：前端方案和数据分析方案放到后面的版本。
+
 核心挑战
+
 1.复杂业务逻辑的梳理，以及将业务逻辑整合进第三方API
+
 2.需考虑到前端、后端、AI方案的整合
+
 General Outreach 流程
+
 第一步：公共达人库（有联系方式的达人）同步至ZOHO Contacts
+
 目标：将公共达人库（有联系方式的达人）到Zoho的联系人列表中。
+
 调用API：Zoho Campaigns - Add Contacts/Insert Contacts API
+
 端点：POST https://campaigns.zoho.com/api/v1.1/addlistsubscribersinbulk?listkey=listkey&resfmt=[JSON]&emailids=[email addresses]
+
 数据表操作：
-1.查询共有达人库（有联系方式的达人）数据，获取所有 source_type = 'public'的达人记录。
-2.Zoho集成模块构造API请求，将达人的 name(姓名) 和 contact_email(联系邮箱) 作为主要数据发送。
+
+查询共有达人库（有联系方式的达人）数据，获取所有 source_type = 'public'的达人记录。
+
+Zoho集成模块构造API请求，将达人的 name(姓名) 和 contact_email(联系邮箱) 作为主要数据发送。
+
 执行逻辑：批量操作，跟公共达人库的更新频率保持一致（每周更新新入库的有联系方式的达人）。
-1.从 公共达人库批量查询符合条件的达人。
-2.调用此API，将达人作为新联系人添加到Zoho Campaigns。
-3.同步成功后，可在系统中记录同步状态。
+
+从 公共达人库批量查询符合条件的达人。
+
+调用此API，将达人作为新联系人添加到Zoho Campaigns。
+
+同步成功后，可在系统中记录同步状态。
+
 第二步：自动发送首次建联邮件
+
 目标：向目标联系人发送首次联系邮件。
-调用API：Zoho Campaigns - Send CampaignAPI 
+
+调用API：Zoho Campaigns - Send CampaignAPI
+
 端点：POST https://campaigns.zoho.com/api/v1.1/sendcampaign?resfmt=JSON&campaignkey=<你的Campaign Key>
+
 关键参数：campaignkey(通过创建邮件模板的API预先获取)
 端点：POST https://campaigns.zoho.com/api/v1.1/createcampaign?resfmt=JSON
+
 AI API
-•AI 接口：POST /ai/agent/reply
-•入参： 
+
+AI 接口：POST /ai/agent/reply
+
+入参：
+
 JSON
 {
-  "ticket_id": "string",           // 首发email没有，其他必填：工单/会话ID（Zoho Desk或内部）
-  "campaignkey": "string",         // 必填：商单ID
-  "creator_id": "string",          // 必填：达人ID
-  "status": "string",              // 必填：当前全局状态（connecting|negotiating|...）
+"ticket_id": "string", // 首发email没有，其他必填：工单/会话ID（Zoho Desk或内部）
+"campaignkey": "string", // 必填：商单ID
+"creator_id": "string", // 必填：达人ID
+"status": "string", // 必填：当前全局状态（connecting|negotiating|...）
 
-  "delivery":{
-      "channel": "email|feishu|whatsapp",         // 必填：体裁/渠道
-      "provider": "zoho_campaigns|feishu_im|whatsapp_cloud",  // 可选：发送服务商（不传则按channel默认映射）
-      "chat_id": "string"               // 可选：仅当 channel=feishu 时需要
-      "template_key": "string",        // 可选：后端传入的模板ID（Zoho模板/飞书文案模板等）
-      "substep": "string"             // 可选：细分后端执行步骤标识，如 shipment.track_info / brief.remind 等
-    },
-    
-  "payload": {
-    "text": "My rate is 350 USD for one TikTok video.",  // 来信文本（分析时用）
-    "history": [                   // 历史对话/人工反馈片段（简化：仅content必要）
-      { "content": "string" }
-    ],
-    "brand": {
-      "brand_id": "string",
-      "budget_max": "number"       // 若缺失，AI可在 Context Enrichment Node 里通过MySQL补齐
-    },
-    "creator": {
-      "profile": "string",
-      "state": "string",
-      "tags": ["string"]
-    },
+"delivery":{
+"channel": "email|feishu|whatsapp", // 必填：体裁/渠道
+"provider": "zoho_campaigns|feishu_im|whatsapp_cloud", // 可选：发送服务商（不传则按channel默认映射）
+"chat_id": "string" // 可选：仅当 channel=feishu 时需要
+"template_key": "string", // 可选：后端传入的模板ID（Zoho模板/飞书文案模板等）
+"substep": "string" // 可选：细分后端执行步骤标识，如 shipment.track_info / brief.remind 等
+},
 
-    "pricing_rule": {                      // 后端的业务判定/价格路径指令（来自你描述的分支）
-      "has_bargained": "boolean",
-      "quote_price": "300",         // 传入后端的业务判定/价格
-      "price_rule": "string",      // e.g. "use_creator_price", "use_brand_budget", "ask_creator_minus_30"
-      "decision_note": "string"    // 后端判定说明，AI用于生成更贴切的措辞
-    },
+"payload": {
+"text": "My rate is 350 USD for one TikTok video.", // 来信文本（分析时用）
+"history": [ // 历史对话/人工反馈片段（简化：仅content必要）
+{ "content": "string" }
+],
+"brand": {
+"brand_id": "string",
+"budget_max": "number" // 若缺失，AI可在 Context Enrichment Node 里通过MySQL补齐
+},
+"creator": {
+"profile": "string",
+"state": "string",
+"tags": ["string"]
+},
 
-    "tap": {                       // 申样/TAP 相关
-      "link": "string",
-      "tap_status": "string"           // e.g. pending|applied|approved（可来自后端轮询）
-    },
+"pricing_rule": { // 后端的业务判定/价格路径指令（来自你描述的分支）
+"has_bargained": "boolean",
+"quote_price": "300", // 传入后端的业务判定/价格
+"price_rule": "string", // e.g. "use_creator_price", "use_brand_budget", "ask_creator_minus_30"
+"decision_note": "string" // 后端判定说明，AI用于生成更贴切的措辞
+},
 
-    "logistics": {                 // 物流/Tracking 相关
-      "carrier": "string",
-      "tracking_no": "string",
-      "eta": "string",
-      "delivered_at": "string",    // 如果已到货（由后端or外部查询提供）
-      "logistics_status": "string"
-    },
+"tap": { // 申样/TAP 相关
+"link": "string",
+"tap_status": "string" // e.g. pending|applied|approved（可来自后端轮询）
+},
 
-    "posted_info": {               // 发布/上刊信息
-      "deadline": "string",
-      "caption": "string",
-      "hashtag": "string",
-      "ads_code": "string",
-      "video_link": "string"
-    },
+"logistics": { // 物流/Tracking 相关
+"carrier": "string",
+"tracking_no": "string",
+"eta": "string",
+"delivered_at": "string", // 如果已到货（由后端or外部查询提供）
+"logistics_status": "string"
+},
 
-    "feedback": {                  // 人工反馈（可选）
-      "action": "accept|reject|revise",
-      "comment": "string"
-    }
-  }
+"posted_info": { // 发布/上刊信息
+"deadline": "string",
+"caption": "string",
+"hashtag": "string",
+"ads_code": "string",
+"video_link": "string"
+},
+
+"feedback": { // 人工反馈（可选）
+"action": "accept|reject|revise",
+"comment": "string"
 }
-•输出（成功）：
-￮status: 要么保持当前状态或者更新下一个
-￮dispatch: {reason_code:"ASK_QUOTE", reason_detail:"首封询价已发送"}
-￮message: {subject, body_text, body_html, channel:"email", provider:"zoho_campaigns"}
-•输出（失败）
+}
+}
+
+输出（成功）：
+
+status: 要么保持当前状态或者更新下一个
+
+dispatch: {reason_code:"ASK_QUOTE", reason_detail:"首封询价已发送"}
+
+message: {subject, body_text, body_html, channel:"email", provider:"zoho_campaigns"}
+
+输出（失败）
+
 JSON
 {
-  "ok": false,
-  "error": {
-    "ticket_id": "t_666",            // 保留 ticket_id 以便追踪
-    "code": "HUMAN_REVIEW_REQUIRED", // 错误码
-    "message": "包含敏感词，需人工审核"
-  }
+"ok": false,
+"error": {
+"ticket_id": "t_666", // 保留 ticket_id 以便追踪
+"code": "HUMAN_REVIEW_REQUIRED", // 错误码
+"message": "包含敏感词，需人工审核"
 }
-•Error-Code 对应关系：（主要目标是 准确度）
+}
+
+Error-Code 对应关系：（主要目标是 准确度）
+
 INVALID_INPUT → 输入校验 Node（如果 必填输入 缺失、JSON 格式不对）。
+
 UNSUPPORTED_STATUS → Status Router Node（收到一个没定义的 status）。
+
 GENERATION_FAILED → LLM 调用 Node（模型没生成出结果）。
+
 TAP_FAILED → 没有拿到后台tab样本申请link。
+
 SHIPPING_STATUS_FAILED → tracking 不到shipping状态。
+
 HUMAN_REVIEW_REQUIRED → 内容审核 Node：
-￮文本包含敏感词（走过敏感词检测子流程）。
-￮触发“法务敏感条款”（走正则/规则匹配）。
-￮发草稿时间超过7天
-￮没有upload ads code / video link
+
+文本包含敏感词（走过敏感词检测子流程）。
+
+触发“法务敏感条款”（走正则/规则匹配）。
+
+发草稿时间超过7天
+
+没有upload ads code / video link
+
 INTERNAL_ERROR → 兜底错误（未捕获的异常）。
 
 数据表操作：
-        1.识别出达人status为 'new'的达人。达人status 包括：new → contacted → replied → pending_review → archived
-        2.调用 Send Campaign API，使用预先为“首次建联”创建好的Campaign Key
-        3.发送成功后，更新共有达人库，将达人status改为 'contacted'，并写入last_contacted_at时间。
-第三步：邮件模版创建&编辑 
+
+1.识别出达人status为 'new'的达人。达人status 包括：new → contacted → replied → pending_review → archived
+
+2.调用 Send Campaign API，使用预先为“首次建联”创建好的Campaign Key
+
+3.发送成功后，更新共有达人库，将达人status改为 'contacted'，并写入last_contacted_at时间。
+
+第三步：邮件模版创建&编辑
+
 目标：创建和编辑用于外联的邮件模板。
+
 调用API：Zoho Campaigns - TemplatesAPI 或 Zoho Creator API
+
 端点：GET /api/v1.1/gettemplates(获取列表) | POST /api/v1.1/template(创建)
+
 先人工在Zoho后台管理界面完成，然后通过API获取模板列表。
+
 数据表操作：您的 campaigns 表中的 email_template_id字段用于关联和记录在特定campaign中要使用的模板ID
 
 第四步：分析达人回复，更新报价
-目标：webhook监听收件箱，获取达人回复并用AI解析邮件内容，提取报价。
-调用API：Zoho Desk - List Conversations & ** Get TicketAPI** 
-步骤1：获取最新工单（邮件）列表
-API端点： GET https://desk.zoho.com/api/v1/tickets?limit=50&sortBy=createdTime&order=desc
-步骤2：获取特定工单的对话内容（邮件正文）
- API端点：GET https://desk.zoho.com/api/v1/tickets/{ticket_id}/conversations?limit=10
-数据表操作：
-1.Zoho集成模块监听上述API检查新回复。
-2.解析邮件内容。
-3.若识别到报价：更新私有达人库（公有达人库+报价等字段），将解析出的报价存入 rate_card(JSONB) 字段，并将 达人status更新为 'replied'。source_type可变为 'private'。
-4.若无报价：触发工作流返回第二步，按相同的流程发送二次建联邮件。
 
-AI API 
-•AI 接口：POST /ai/agent/reply
-•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-•出参（成功）（输出报价）：
+目标：webhook监听收件箱，获取达人回复并用AI解析邮件内容，提取报价。
+
+调用API：Zoho Desk - List Conversations & ** Get TicketAPI**
+
+步骤1：获取最新工单（邮件）列表
+
+API端点： GET https://desk.zoho.com/api/v1/tickets?limit=50&sortBy=createdTime&order=desc
+
+步骤2：获取特定工单的对话内容（邮件正文）
+
+API端点：GET https://desk.zoho.com/api/v1/tickets/{ticket_id}/conversations?limit=10
+
+数据表操作：
+
+Zoho集成模块监听上述API检查新回复。
+
+解析邮件内容。
+
+若识别到报价：更新私有达人库（公有达人库+报价等字段），将解析出的报价存入 rate_card(JSONB) 字段，并将 达人status更新为 'replied'。source_type可变为 'private'。
+
+若无报价：触发工作流返回第二步，按相同的流程发送二次建联邮件。
+
+AI API
+
+AI 接口：POST /ai/agent/reply
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+出参（成功）（输出报价）：
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_555",
-    "campaignkey": "c_123",
-    "creator_id": "cr_001",
-    "status": "negotiating",
-    "dispatch": {
-      "reason_code": "PARSE",
-      "reason_detail": "Parse quotation price"
-    },
-    "parsed": {
-      "quote_price": 350,
-      "currency": "USD"
-    },
-    "model_meta": { "ver": "langgraph:v0.3+llm", "ts": "2025-09-02T10:00:00Z" }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_555",
+"campaignkey": "c_123",
+"creator_id": "cr_001",
+"status": "negotiating",
+"dispatch": {
+"reason_code": "PARSE",
+"reason_detail": "Parse quotation price"
+},
+"parsed": {
+"quote_price": 350,
+"currency": "USD"
+},
+"model_meta": { "ver": "langgraph:v0.3+llm", "ts": "2025-09-02T10:00:00Z" }
 }
+}
+
 第五步：自动回复达人报价已记录
+
 目标：发送确认邮件，告知达人已收到报价。
+
 调用API：POST https://campaigns.zoho.com/api/v1.1/sendcampaign?resfmt=JSON&campaignkey=<你的确认邮件Campaign Key>
+
 与第二步类似，调用发送API，但使用不同的邮件模板（确认模板）。
+
 数据表操作：当私有达人库的 rate_card被更新后，达人status也要更新成archived。
 
-AI API 
-•AI 接口：POST /ai/agent/reply
-•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-•出参（成功）（示例一：回复邮件（有关讨价还价信息））：
+AI API
+
+AI 接口：POST /ai/agent/reply
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+出参（成功）（示例一：回复邮件（有关讨价还价信息））：
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_555",
-    "campaignkey": "c_123",
-    "creator_id": "cr_001",
-    "status": "negotiating",
-    "dispatch": {
-      "reason_code": "COUNTER_OFFER",
-      "reason_detail": "Creator quoted 350; proposing 300 as counter per backend rule."
-    },
-    "message": {
-      "subject": "Re: Collaboration proposal",
-      "body_text": "Hi, thanks for the quote. Based on our budget, we can proceed at 300 USD for one TikTok video. If that works, we can move forward immediately.",
-      "body_html": "<p>Hi, thanks for the quote. Based on our budget, we can proceed at <b>300 USD</b> for one TikTok video. If that works, we can move forward immediately.</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-02T10:12:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_555",
+"campaignkey": "c_123",
+"creator_id": "cr_001",
+"status": "negotiating",
+"dispatch": {
+"reason_code": "COUNTER_OFFER",
+"reason_detail": "Creator quoted 350; proposing 300 as counter per backend rule."
+},
+"message": {
+"subject": "Re: Collaboration proposal",
+"body_text": "Hi, thanks for the quote. Based on our budget, we can proceed at 300 USD for one TikTok video. If that works, we can move forward immediately.",
+"body_html": "<p>Hi, thanks for the quote. Based on our budget, we can proceed at <b>300 USD</b> for one TikTok video. If that works, we can move forward immediately.</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-02T10:12:00Z"
 }
-•输出（成功）（示例二：对方接受更新status）：
+}
+}
+
+输出（成功）（示例二：对方接受更新status）：
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_555",
-    "campaignkey": "c_123",
-    "creator_id": "cr_001",
-    "status": "sample_requesting",
-    "dispatch": {
-      "reason_code": "NEGOTIATION_ACCEPT",
-      "reason_detail": "Offer accepted. Move to sample requesting; backend to fetch TAP link."
-    },
-    "model_meta": { "ver": "langgraph:v0.3+llm", "ts": "2025-09-02T10:06:00Z" }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_555",
+"campaignkey": "c_123",
+"creator_id": "cr_001",
+"status": "sample_requesting",
+"dispatch": {
+"reason_code": "NEGOTIATION_ACCEPT",
+"reason_detail": "Offer accepted. Move to sample requesting; backend to fetch TAP link."
+},
+"model_meta": { "ver": "langgraph:v0.3+llm", "ts": "2025-09-02T10:06:00Z" }
 }
+}
+
 Campaign Outreach 流程
+
 注：general outreach之后，会进行达人商品匹配（匹配成功后更新状态为‘successed’），匹配后的达人再进入campaign outreach流程。
 
 第一阶段：商家审核阶段
+
 这一阶段处理商单匹配、预算判断、飞书审核和数据同步，最终将达人状态更新为“商家已审核”（brand_approved）。
-第一步：商单匹配通过 & 预算判断 
+
+第一步：商单匹配通过 & 预算判断
+
 目标：接收商单匹配成功的结果，并判断商家预算，决定是否进入审核流程。
+
 调用API：https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records/search
+
 执行逻辑：
-•系统监听达人商品匹配成功事件。
-•检查关联商家的预算状态 (调用达人提报表API)：
-￮已有商家预算：调用达人提报表API提取相应的信息。
-￮没有商家预算(达人实时报价)：使用“私有达人库中报价+20%”
-第二步：发起商家审核 
+
+系统监听达人商品匹配成功事件。
+
+检查关联商家的预算状态 (调用达人提报表API)：
+
+已有商家预算：调用达人提报表API提取相应的信息。
+
+没有商家预算(达人实时报价)：使用“私有达人库中报价+20%”
+
+第二步：发起商家审核
+
 目标：将待审达人推送至飞书群发起审批。
+
 调用API：飞书消息发送 API POST https://open.feishu.cn/open-apis/im/v1/messages。
-数据操作：
-•从 私有达人库查询 source_type = 'private'且 达人status = 'new'的达人记录。
-•调用飞书消息发送 的API，包含达人信息（如姓名、联系方式）。
-•执行逻辑：
-•调用飞书消息发送的API 发送消息到指定商家ID。
-•发送成功后，更新达人status为 pending_review。
-字段变更：
-•达人status = 'pending_review', feishu_message_id = <飞书消息ID>。用于关联和追踪飞书群中的审批消息与达人记录的关系
 
-第三步：商家审批 
-目标：接收飞书审批结果，更新达人状态。
+数据操作：
+
+从 私有达人库查询 source_type = 'private'且 达人status = 'new'的达人记录。
+
+调用飞书消息发送 的API，包含达人信息（如姓名、联系方式）。
+
 执行逻辑：
-•接收飞书 商家的回复，然后用AI判断商家回复为通过或不通过。
-•根据结果更新私有达人库： 
-￮通过或者待定：更新全局status为'brand_approved'。
-￮不通过：全局的status为 'end'。
-数据操作：
-•更新私有达人库：
-￮通过或待定：设置 status = 'brand_approved'，source_type = 'private'，并计算溢价价格（如+20%）。
-￮不通过：设置 status = 'end'。
-•飞书同步： 
-￮调用飞书多维表格 API（POST https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records）。
-￮同步所有达人记录（status = 'brand_approved' 或 rejected），包括 name、status、premium_price 等。
-AI API待定
-第二阶段：智能报价沟通阶段
-这一阶段在商家审核通过后触发，根据达人的历史报价和当前预算进行智能沟通，最终更新达人状态为“沟通中”（connecting）。
-第四步：逻辑判断与路径选择
-目标：根据达人库价格查询结果选择最优报价策略。
-获取多维表格信息的API:https://open.feishu.cn/openapis/bitable/v1/apps/{app_token}/tables/{table_id}/records/search
-执行逻辑：后端输出rule给AI
-1.判断一：达人是否之前已被砍价(has_bargained)？ 
-￮是：CampaignOutreach 发送邮件询问达人库价格意愿，进入第七步发送邮件。
-￮否：进入下一步判断。
-2.判断二：商单预算已有预算（多维表格API从OOIN Media 商家汇总提取信息） 
-￮是：进入下一步判断。(价格<=达人预算?)
-￮否：CampaignOutreach 发送邮件询问达人库价格-30%意愿。进入第七步发送邮件
-3.判断三：价格<=达人预算?？ 
-￮是：CampaignOutreach 发送邮件询问按照原本达人报价意愿,进入第七步发送邮件
-￮否：CampaignOutreach 发送邮件询问按商单预算意愿，进入第七步发送邮件。
 
-AI APi 输入：达人库价格意愿等信息，以及相应的template_key  
+调用飞书消息发送的API 发送消息到指定商家ID。
+
+发送成功后，更新达人status为 pending_review。
+
+字段变更：
+
+达人status = 'pending_review', feishu_message_id = <飞书消息ID>。用于关联和追踪飞书群中的审批消息与达人记录的关系
+
+第三步：商家审批
+
+目标：接收飞书审批结果，更新达人状态。
+
+执行逻辑：
+
+接收飞书 商家的回复，然后用AI判断商家回复为通过或不通过。
+
+根据结果更新私有达人库：
+
+通过或者待定：更新全局status为'brand_approved'。
+
+不通过：全局的status为 'end'。
+
+数据操作：
+
+更新私有达人库：
+
+通过或待定：设置 status = 'brand_approved'，source_type = 'private'，并计算溢价价格（如+20%）。
+
+不通过：设置 status = 'end'。
+
+飞书同步：
+
+调用飞书多维表格 API（POST https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records）。
+
+同步所有达人记录（status = 'brand_approved' 或 rejected），包括 name、status、premium_price 等。
+
+AI API待定
+
+第二阶段：智能报价沟通阶段
+
+这一阶段在商家审核通过后触发，根据达人的历史报价和当前预算进行智能沟通，最终更新达人状态为“沟通中”（connecting）。
+
+第四步：逻辑判断与路径选择
+
+目标：根据达人库价格查询结果选择最优报价策略。
+
+获取多维表格信息的API:https://open.feishu.cn/openapis/bitable/v1/apps/{app_token}/tables/{table_id}/records/search
+
+执行逻辑：后端输出rule给AI
+
+判断一：达人是否之前已被砍价(has_bargained)？
+
+是：CampaignOutreach 发送邮件询问达人库价格意愿，进入第七步发送邮件。
+
+否：进入下一步判断。
+
+判断二：商单预算已有预算（多维表格API从OOIN Media 商家汇总提取信息）
+
+是：进入下一步判断。(价格<=达人预算?)
+
+否：CampaignOutreach 发送邮件询问达人库价格-30%意愿。进入第七步发送邮件
+
+判断三：价格<=达人预算?？
+
+是：CampaignOutreach 发送邮件询问按照原本达人报价意愿,进入第七步发送邮件
+
+否：CampaignOutreach 发送邮件询问按商单预算意愿，进入第七步发送邮件。
+
+AI APi 输入：达人库价格意愿等信息，以及相应的template_key
+
 入参增加 在payload 里增加一个 字段 rule 用来记录后端判断内容
+
 CampaignOutreach 发送邮件询问达人库价格意愿 - yes - 下一步
-                                                                                no - 把达人最后的价格意愿给达人组 达人组返回approve or not / 达人砍价后的价格 - 接下来的后端流程  
-AI API 
-￮AI 接口：POST /ai/agent/reply
-￮触发逻辑：status=connecting
-￮逻辑：
-▪输入，达人库里拿价格意愿等信息，以及相应的template_key ；
-▪入参payload.pricing_rule 来记录后端判断内容的传给ai，用于回复email；
-▪CampaignOutreach 发送邮件询问达人库价格意愿 
-             yes - 下一步
-     no - 把达人最后的价格意愿给达人组 达人组返回approve or not / 达人砍价后的价格 - 接下来的后端流程  
-￮入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_step, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-￮输出：场景1 （第一次给匹配的达人发email）
-▪注意次场景入参：不需要payload.text，如果有历史报价，可以根据历史报价询问报价&是否有意愿信息
+
+no - 把达人最后的价格意愿给达人组 达人组返回approve or not / 达人砍价后的价格 - 接下来的后端流程
+
+AI API
+
+AI 接口：POST /ai/agent/reply
+
+触发逻辑：status=connecting
+
+逻辑：
+
+输入，达人库里拿价格意愿等信息，以及相应的template_key ；
+
+入参payload.pricing_rule 来记录后端判断内容的传给ai，用于回复email；
+
+CampaignOutreach 发送邮件询问达人库价格意愿
+
+yes - 下一步
+
+no - 把达人最后的价格意愿给达人组 达人组返回approve or not / 达人砍价后的价格 - 接下来的后端流程
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_step, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+输出：场景1 （第一次给匹配的达人发email）
+
+注意次场景入参：不需要payload.text，如果有历史报价，可以根据历史报价询问报价&是否有意愿信息
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "",
-    "campaignkey": "c_456",
-    "creator_id": "cr_123",
-    "status": "connecting",
-    "dispatch": {
-      "reason_code": "ASK_QUOTE",
-      "reason_detail": "Initial outreach email sent to ask for collaboration interest and rate."
-    },
-    "message": {
-      "subject": "Collaboration opportunity with our brand",
-      "body_text": "Hi, we are launching a new skincare line and would love to explore a collaboration with you. Could you please share your rate card or typical pricing for TikTok video promotions?",
-      "body_html": "<p>Hi, we are launching a new skincare line and would love to explore a collaboration with you.</p><p>Could you please share your rate card or typical pricing for TikTok video promotions?</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T12:00:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "",
+"campaignkey": "c_456",
+"creator_id": "cr_123",
+"status": "connecting",
+"dispatch": {
+"reason_code": "ASK_QUOTE",
+"reason_detail": "Initial outreach email sent to ask for collaboration interest and rate."
+},
+"message": {
+"subject": "Collaboration opportunity with our brand",
+"body_text": "Hi, we are launching a new skincare line and would love to explore a collaboration with you. Could you please share your rate card or typical pricing for TikTok video promotions?",
+"body_html": "<p>Hi, we are launching a new skincare line and would love to explore a collaboration with you.</p><p>Could you please share your rate card or typical pricing for TikTok video promotions?</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T12:00:00Z"
 }
-￮输出（成功）（场景2：对方有意愿，并且接受报价范围，给达人回复 “会有专人确认合作细节”）：
+}
+}
+
+输出（成功）（场景2：对方有意愿，并且接受报价范围，给达人回复 “会有专人确认合作细节”）：
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_555",
-    "campaignkey": "c_123",
-    "creator_id": "cr_001",
-    "status": "connecting",
-    "dispatch": {
-      "reason_code": "NEGOTIATION_ACCEPT",
-      "reason_detail": "Offer accepted. Move to the details of contract; "
-    },
-    "message": {
-      "subject": "Confirm the contract",
-      "body_text": "Hi, thanks for the quote. Based on our budget, we can proceed at 300 USD for one TikTok video. If that works, we can move forward immediately.",
-      "body_html": "<p>Hi, thanks for the quote. Based on our budget, we can proceed at <b>300 USD</b> for one TikTok video. If that works, we can move forward immediately.</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": { "ver": "langgraph:v0.3+llm", "ts": "2025-09-02T10:06:00Z" }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_555",
+"campaignkey": "c_123",
+"creator_id": "cr_001",
+"status": "connecting",
+"dispatch": {
+"reason_code": "NEGOTIATION_ACCEPT",
+"reason_detail": "Offer accepted. Move to the details of contract; "
+},
+"message": {
+"subject": "Confirm the contract",
+"body_text": "Hi, thanks for the quote. Based on our budget, we can proceed at 300 USD for one TikTok video. If that works, we can move forward immediately.",
+"body_html": "<p>Hi, thanks for the quote. Based on our budget, we can proceed at <b>300 USD</b> for one TikTok video. If that works, we can move forward immediately.</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": { "ver": "langgraph:v0.3+llm", "ts": "2025-09-02T10:06:00Z" }
+}
 }
 
 第五步：更新状态
+
 目标：标记达人进入沟通状态。
+
 执行逻辑：
-•邮件发送成功后，更新全局status为 connecting。
-•可选：记录邮件发送时间、报价策略等日志。
-•数据表操作：更新私有达人库，设置 status = 'connecting'。
+
+邮件发送成功后，更新全局status为 connecting。
+
+可选：记录邮件发送时间、报价策略等日志。
+
+数据表操作：更新私有达人库，设置 status = 'connecting'。
+
 第三阶段：达人邮件回复
+
 +达人邮件回复：
-AI API  要分析达人回复的意图，是yes/no，如果no 直接转 human，如果yes status = connecting 
+
+AI API 要分析达人回复的意图，是yes/no，如果no 直接转 human，如果yes status = connecting
 
 第六步：Ticket创建
+
 动作: 系统监听到达人回复邮件后，在Zoho Desk中为每个matched的达人创建一个新的工单（Ticket）。这个工单包含了达人的回复内容、基本信息，并将其分配给负责人。
-•调用API: POST https://desk.zoho.com/api/v1/tickets(创建zoho工单)
+
+调用API: POST https://desk.zoho.com/api/v1/tickets(创建zoho工单)
+
 第七步：Ticket分配商单负责达人BD
-•动作: 已分配好的达人BD
+
+动作: 已分配好的达人BD
+
 第八步：告知达人已收到意愿
-•动作:AI自动发邮件，告知已经收到意愿。
-2.更新达人状态status为砍价中 (Price Negotiating)
-￮动作: 在系统成功创建Zoho工单后，立即将全局的status更新为price-negotiating。
-3.记录达人最新价格，标记该达人已经砍价过
-￮动作: 如果达人的邮件中明确提到了一个新的报价金额，系统需要解析并记录这个价格。
-￮数据操作: 内部更新 私有达人库，设置 quote_price = {新价格}，并设置一个标记字段如 has_bargained = true。
-AI API 
-•AI 接口：POST /ai/agent/reply
-•触发逻辑：status=negotiating
+
+动作:AI自动发邮件，告知已经收到意愿。
+
+更新达人状态status为砍价中 (Price Negotiating)
+
+动作: 在系统成功创建Zoho工单后，立即将全局的status更新为price-negotiating。
+
+记录达人最新价格，标记该达人已经砍价过
+
+动作: 如果达人的邮件中明确提到了一个新的报价金额，系统需要解析并记录这个价格。
+
+数据操作: 内部更新 私有达人库，设置 quote_price = {新价格}，并设置一个标记字段如 has_bargained = true。
+
+AI API
+
+AI 接口：POST /ai/agent/reply
+
+触发逻辑：status=negotiating
 
 场景一：当后端拿到 达人回复的text,以及 status=negotiating，再次触发ai
+
 <1> 根据 当前达人回复的 payload.text 以及 历史上下文 payload.history
+
 <2> error/转人工： 根据 payload.history 拿到 交流的次数，如果次数超过5次 则转人工
-•(A) 继续合作且在讨价还价中 + 给了新的报价 (但新报价是否推进由人工决定)
-￮AI 动作：解析报价 → 输出 parsed.quote_price
-￮入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-￮输出（示例）
+
+(A) 继续合作且在讨价还价中 + 给了新的报价 (但新报价是否推进由人工决定)
+
+AI 动作：解析报价 → 输出 parsed.quote_price
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+输出（示例）
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_888",
-    "campaignkey": "c_456",
-    "creator_id": "cr_123",
-    "status": "negotiating",
-    "dispatch": {
-      "reason_code": "PARSE",
-      "reason_detail": "Extracted quote price from creator reply."
-    },
-    "parsed": {
-      "quote_price": 350,
-      "currency": "USD"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_888",
+"campaignkey": "c_456",
+"creator_id": "cr_123",
+"status": "negotiating",
+"dispatch": {
+"reason_code": "PARSE",
+"reason_detail": "Extracted quote price from creator reply."
+},
+"parsed": {
+"quote_price": 350,
+"currency": "USD"
 }
-•(B) 不想合作 → 结束对话
-￮AI 动作：输出拒绝确认，更新 status=end
-￮入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-￮输出
+}
+}
+
+(B) 不想合作 → 结束对话
+
+AI 动作：输出拒绝确认，更新 status=end
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+输出
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_888",
-    "campaignkey": "c_456",
-    "creator_id": "cr_123",
-    "status": "end",
-    "dispatch": {
-      "reason_code": "DECLINE",
-      "reason_detail": "Creator declined collaboration."
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_888",
+"campaignkey": "c_456",
+"creator_id": "cr_123",
+"status": "end",
+"dispatch": {
+"reason_code": "DECLINE",
+"reason_detail": "Creator declined collaboration."
 }
-•(C) 多次讨价未有结果，转人工
-￮AI 动作：status=negoiating, 分析pyaload.history 的次数，如果超过5次就直接转人工
-￮入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-￮输出
+}
+}
+
+(C) 多次讨价未有结果，转人工
+
+AI 动作：status=negoiating, 分析pyaload.history 的次数，如果超过5次就直接转人工
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+输出
+
 JSON
 {
-  "ok": false,
-  "error": {
-    "ticket_id": "t_666",            // 保留 ticket_id 以便追踪
-    "code": "HUMAN_REVIEW_REQUIRED", // 错误码
-    "message": "议价次数太多，需人工判定"
-  }
+"ok": false,
+"error": {
+"ticket_id": "t_666", // 保留 ticket_id 以便追踪
+"code": "HUMAN_REVIEW_REQUIRED", // 错误码
+"message": "议价次数太多，需人工判定"
 }
+}
+
 第九步：更新该Campaign达人报价
-•动作: 将上一步记录的新价格，同步到该商单（Campaign）的数据中，以确保后续流程基于最新的报价进行。
-•数据操作: 内部更新商单关联的达人报价数据。
+
+动作: 将上一步记录的新价格，同步到该商单（Campaign）的数据中，以确保后续流程基于最新的报价进行。
+
+数据操作: 内部更新商单关联的达人报价数据。
+
 字段变更：
-•quote_price = <新报价金额>。
+
+quote_price = <新报价金额>。
+
 +存到数据库
 
 第十步：人工确认达人价格是否推进
-•动作: BD人员达人工具的前端页面反馈是否推进
-•判断“同意达人价格？”：
-•否：全局的status为'end'。
-•是：全局的status为'sample_requesting'。
-第四阶段
-第十二步：确定待申样
-目标：发送邀请链接
-调用API：
-端点：POST https://partner.tiktokshop.com/api/v2/affiliate/product_invite_link生成推广链接
-POST https://campaigns.zoho.com/api/v1.1/transmission  发送邮件到收件人或列表
-执行逻辑：
-1.Campaign地区是否为美国判断：通过达人名字查询source是否为TAP和Fastmoss
-2.获取到待审样达人为美国调用TAP的接口生成推广链接。
-3.发送邮件给达人 ，回复达人可申请样品
-4.达人点击申请 ，调用接口查询链接状态(必须要回复邮件吗?)
-5.获取到待审样达人不是美国 ，发送邮件给达人询问样品可接收邮寄地址
-6.达人回复邮件
-7.申样表(记录达人是否申请申样):达人,商家,链接,时间,状态,邮寄地址
 
-AI API 
-•AI 接口：POST /ai/agent/reply
-•触发：
-       <1> 根据入参 payload.creator.state == 'U.S.', 判断是否需要tap link，美国地区需要tap link, 非美国地区，需要ai询问地址
-       <2> 再根据 status=sample_requesting & TAP status 来判定，如果 tap-status=approved，说明达人申请样品成功
-•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-•出参（场景1，非美国地区邮件询问地址）
-JSON
-{
-  "ok": true,
-  "data": {
-    "ticket_id": "t_1001",
-    "campaignkey": "c_601",
-    "creator_id": "cr_999",
-    "status": "sample_requesting",
-    "dispatch": {
-      "reason_code": "CONTACT_REQUEST",
-      "reason_detail": "requested non-us.creator shipping address."
-    },
-    "message": {
-      "subject": "Ask for your shipping address",
-      "body_text": "Hi, we confirmed the budget and were going to send sample. Could you please share your shipping address so we can arrange delivery?",
-      "body_html": "<p>Hi, we confirmed the budget and were unable to generate a TAP link for your sample. Could you please share your shipping address so we can arrange delivery?</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T15:10:00Z"
-    }
-  }
-}
-•出参（场景2，tap成功 → 告知达人根据link申请样品）
-JSON
-{
-  "ok": true,
-  "data": {
-    "ticket_id": "t_999",
-    "campaignkey": "c_555",
-    "creator_id": "cr_777",
-    "status": "sample_requesting",
-    "dispatch": {
-      "reason_code": "SAMPLE_INVITE",
-      "reason_detail": "Sent TAP link to creator for sample request."
-    },
-    "message": {
-      "subject": "Sample request invitation",
-      "body_text": "Hi, please click the link below to request your product sample: https://tap-link.example.com/abc123",
-      "body_html": "<p>Hi, please click the link below to request your product sample:</p><a href='https://tap-link.example.com/abc123'>Request Sample</a>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T14:00:00Z"
-    }
-  }
-}
-•出参（失败，没有tap link）：
-JSON
-{
-  "ok": false,
-  "error": {
-    "ticket_id": "t_999",
-    "code": "TAB_FAILED",
-    "message": "Missing TAP link. Cannot send sample invitation."
-  }
-}
-第十三步：等待寄样
-目标：通知商家可寄样，附渠道(TAP后台/达人邮寄地址)。
+动作: BD人员达人工具的前端页面反馈是否推进
+
+判断“同意达人价格？”：
+
+否：全局的status为'end'。
+
+是：全局的status为'sample_requesting'。
+
+第四阶段
+
+第十二步：确定待申样
+
+目标：发送邀请链接
+
 调用API：
-查询推广链接状态接口:get https://partner.tiktokshop.com/api/v2/affiliate/report/get
-通过达人申请接口:put https://partner.tiktokshop.com/api/v2/affiliate/creator/application/approve
-飞书群聊接口:POST https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type={id_type}
+
+端点：POST https://partner.tiktokshop.com/api/v2/affiliate/product_invite_link生成推广链接
+
+POST https://campaigns.zoho.com/api/v1.1/transmission 发送邮件到收件人或列表
+
 执行逻辑：
-1.通过tap达人同意,查询推广链接状态接口(查询推广链接状态接口后自动通过达人申请接口)
-2.TAP成功显示达人申请的判断
-3.tap未成功,发送邮件给达人询问样品可接收邮寄地址
-4.tap成功,调用tap接口直接通过申请,更新达人Status为待寄样(Sample Shipment Awaiting)
-5.飞书群聊通知商家ID可寄样，附渠道(TAP后台/达人邮寄地址)。
-6.申样表(记录达人是否申请申样):达人,链接,时间,状态,邮寄地址,tap后台(链接)
-AI API 
-•需求：首封邮件与后续邮件需要微调
-•AI 接口：POST /ai/agent/reply
-•触发：status=shipment_awaiting
-•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-•出参（场景1，tap后台样品申请status=approved： → 通知商家群邮寄样品）
+
+Campaign地区是否为美国判断：通过达人名字查询source是否为TAP和Fastmoss
+
+获取到待审样达人为美国调用TAP的接口生成推广链接。
+
+发送邮件给达人 ，回复达人可申请样品
+
+达人点击申请 ，调用接口查询链接状态(必须要回复邮件吗?)
+
+获取到待审样达人不是美国 ，发送邮件给达人询问样品可接收邮寄地址
+
+达人回复邮件
+
+申样表(记录达人是否申请申样):达人,商家,链接,时间,状态,邮寄地址
+
+AI API
+
+AI 接口：POST /ai/agent/reply
+
+触发：
+
+<1> 根据入参 payload.creator.state == 'U.S.', 判断是否需要tap link，美国地区需要tap link, 非美国地区，需要ai询问地址
+
+<2> 再根据 status=sample_requesting & TAP status 来判定，如果 tap-status=approved，说明达人申请样品成功
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+出参（场景1，非美国地区邮件询问地址）
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_1001",
-    "campaignkey": "c_600",
-    "creator_id": "cr_888",
-    "status": "shipment_awaiting",
-    "dispatch": {
-      "reason_code": "BRAND_PING",
-      "reason_detail": "TAP application approved, notified brand Feishu group to prepare shipment."
-    },
-    "message": {
-      "subject": "",
-      "body_text": "Creator cr_888 has successfully applied for the sample via TAP. Please prepare shipment.",
-      "body_html": "",
-      "channel": "feishu",
-      "provider": "feishu_im",
-      "chat_id": "123456"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T15:00:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_1001",
+"campaignkey": "c_601",
+"creator_id": "cr_999",
+"status": "sample_requesting",
+"dispatch": {
+"reason_code": "CONTACT_REQUEST",
+"reason_detail": "requested non-us.creator shipping address."
+},
+"message": {
+"subject": "Ask for your shipping address",
+"body_text": "Hi, we confirmed the budget and were going to send sample. Could you please share your shipping address so we can arrange delivery?",
+"body_html": "<p>Hi, we confirmed the budget and were unable to generate a TAP link for your sample. Could you please share your shipping address so we can arrange delivery?</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T15:10:00Z"
 }
-•出参（场景2，tap后台样品申请status=failed → 联系达人询问地址）
-JSON
-{
-  "ok": true,
-  "data": {
-    "ticket_id": "t_1001",
-    "campaignkey": "c_601",
-    "creator_id": "cr_999",
-    "status": "shipment_awaiting",
-    "dispatch": {
-      "reason_code": "CONTACT_REQUEST",
-      "reason_detail": "requested non-us.creator shipping address."
-    },
-    "message": {
-      "subject": "Ask for your shipping address",
-      "body_text": "Hi, we were going to send sample. Could you please share your shipping address so we can arrange delivery?",
-      "body_html": "<p>Hi, we were unable to generate a TAP link for your sample. Could you please share your shipping address so we can arrange delivery?</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T15:10:00Z"
-    }
-  }
 }
-•出参（失败：TAP 状态无法解析）
+}
+
+出参（场景2，tap成功 → 告知达人根据link申请样品）
+
 JSON
 {
-  "ok": false,
-  "error": {
-    "ticket_id": "t_1003",
-    "code": "TAB_FAILED",
-    "message": "Unable to parse TAP application status."
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_999",
+"campaignkey": "c_555",
+"creator_id": "cr_777",
+"status": "sample_requesting",
+"dispatch": {
+"reason_code": "SAMPLE_INVITE",
+"reason_detail": "Sent TAP link to creator for sample request."
+},
+"message": {
+"subject": "Sample request invitation",
+"body_text": "Hi, please click the link below to request your product sample: https://tap-link.example.com/abc123",
+"body_html": "<p>Hi, please click the link below to request your product sample:</p><a href='https://tap-link.example.com/abc123'>Request Sample</a>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T14:00:00Z"
+}
+}
+}
+
+出参（失败，没有tap link）：
+
+JSON
+{
+"ok": false,
+"error": {
+"ticket_id": "t_999",
+"code": "TAB_FAILED",
+"message": "Missing TAP link. Cannot send sample invitation."
+}
+}
+
+第十三步：等待寄样
+
+目标：通知商家可寄样，附渠道(TAP后台/达人邮寄地址)。
+
+调用API：
+
+查询推广链接状态接口:get https://partner.tiktokshop.com/api/v2/affiliate/report/get
+
+通过达人申请接口:put https://partner.tiktokshop.com/api/v2/affiliate/creator/application/approve
+
+飞书群聊接口:POST https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type={id_type}
+
+执行逻辑：
+
+通过tap达人同意,查询推广链接状态接口(查询推广链接状态接口后自动通过达人申请接口)
+
+TAP成功显示达人申请的判断
+
+tap未成功,发送邮件给达人询问样品可接收邮寄地址
+
+tap成功,调用tap接口直接通过申请,更新达人Status为待寄样(Sample Shipment Awaiting)
+
+飞书群聊通知商家ID可寄样，附渠道(TAP后台/达人邮寄地址)。
+
+申样表(记录达人是否申请申样):达人,链接,时间,状态,邮寄地址,tap后台(链接)
+
+AI API
+
+需求：首封邮件与后续邮件需要微调
+
+AI 接口：POST /ai/agent/reply
+
+触发：status=shipment_awaiting
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+出参（场景1，tap后台样品申请status=approved： → 通知商家群邮寄样品）
+
+JSON
+{
+"ok": true,
+"data": {
+"ticket_id": "t_1001",
+"campaignkey": "c_600",
+"creator_id": "cr_888",
+"status": "shipment_awaiting",
+"dispatch": {
+"reason_code": "BRAND_PING",
+"reason_detail": "TAP application approved, notified brand Feishu group to prepare shipment."
+},
+"message": {
+"subject": "",
+"body_text": "Creator cr_888 has successfully applied for the sample via TAP. Please prepare shipment.",
+"body_html": "",
+"channel": "feishu",
+"provider": "feishu_im",
+"chat_id": "123456"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T15:00:00Z"
+}
+}
+}
+
+出参（场景2，tap后台样品申请status=failed → 联系达人询问地址）
+
+JSON
+{
+"ok": true,
+"data": {
+"ticket_id": "t_1001",
+"campaignkey": "c_601",
+"creator_id": "cr_999",
+"status": "shipment_awaiting",
+"dispatch": {
+"reason_code": "CONTACT_REQUEST",
+"reason_detail": "requested non-us.creator shipping address."
+},
+"message": {
+"subject": "Ask for your shipping address",
+"body_text": "Hi, we were going to send sample. Could you please share your shipping address so we can arrange delivery?",
+"body_html": "<p>Hi, we were unable to generate a TAP link for your sample. Could you please share your shipping address so we can arrange delivery?</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T15:10:00Z"
+}
+}
+}
+
+出参（失败：TAP 状态无法解析）
+
+JSON
+{
+"ok": false,
+"error": {
+"ticket_id": "t_1003",
+"code": "TAB_FAILED",
+"message": "Unable to parse TAP application status."
+}
 }
 
 第十四步：已发货
+
 目标：通知达人已发货和ETA(3-7附产品天)Brief
+
 调用API：
+
 飞书群聊api:POST https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type={id_type}
-发送邮件到收件人或列表:POST https://campaigns.zoho.com/api/v1.1/transmission 
+
+发送邮件到收件人或列表:POST https://campaigns.zoho.com/api/v1.1/transmission
+
 执行逻辑：
-1.飞书群聊获取商家ID反馈已发货，若线下发货需Tracking No.
-2.更新达人Status为已发货(Sample Shipped)
-3.飞书群聊提醒商家ID验证Brief
-4.记录该产品最新Brief，转写为英语，注意抹去敏感信息(如达人需求人种)(ai抹去敏感信息)
-5.通知达人已发货和ETA(3-7附产品天)Brief,发送邮件给达人
-6.发货产品表(记录商家达人的产品):达人,商家,产品,时间,状态,邮寄地址,brief,Tracking No,eta
-AI API 
-•需求：
-a.后端需要提供十四步里的哪一小步信息 （tracking:substep）
-b.输入 商家回复 输出 Tracking No. 
-c.输入 brief 输出 提醒商家的邮件
-d.输入 商家的回复 输出 判断是否是最新的brief 
-e.输入 通知达人已发货和ETA(3-7附产品天)Brief，  输出 给达人的邮件内容
-•AI 接口：POST /ai/agent/reply
-•触发：status=shipment_awaiting，解析出 tracking no status 更新为 sample_shipped
-•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-•出参1 : 根据商家群的信息，解析 Tracking No（substep=tracking.parse）（商家群信息 可以存入payload.text)
+
+飞书群聊获取商家ID反馈已发货，若线下发货需Tracking No.
+
+更新达人Status为已发货(Sample Shipped)
+
+飞书群聊提醒商家ID验证Brief
+
+记录该产品最新Brief，转写为英语，注意抹去敏感信息(如达人需求人种)(ai抹去敏感信息)
+
+通知达人已发货和ETA(3-7附产品天)Brief,发送邮件给达人
+
+发货产品表(记录商家达人的产品):达人,商家,产品,时间,状态,邮寄地址,brief,Tracking No,eta
+
+AI API
+
+需求：
+
+后端需要提供十四步里的哪一小步信息 （tracking:substep）
+
+输入 商家回复 输出 Tracking No.
+
+输入 brief 输出 提醒商家的邮件
+
+输入 商家的回复 输出 判断是否是最新的brief
+
+输入 通知达人已发货和ETA(3-7附产品天)Brief， 输出 给达人的邮件内容
+
+AI 接口：POST /ai/agent/reply
+
+触发：status=shipment_awaiting，解析出 tracking no status 更新为 sample_shipped
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+出参1 : 根据商家群的信息，解析 Tracking No（substep=tracking.parse）（商家群信息 可以存入payload.text)
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_2001",
-    "campaignkey": "c_700",
-    "creator_id": "cr_555",
-    "status": "sample_shipped",
-    "dispatch": {
-      "reason_code": "PARSE",
-      "reason_detail": "Extracted tracking number from merchant reply."
-    },
-    "parsed": {
-      "tracking_no": "1Z999AA10123456784",
-      "carrier": "UPS"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T17:00:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_2001",
+"campaignkey": "c_700",
+"creator_id": "cr_555",
+"status": "sample_shipped",
+"dispatch": {
+"reason_code": "PARSE",
+"reason_detail": "Extracted tracking number from merchant reply."
+},
+"parsed": {
+"tracking_no": "1Z999AA10123456784",
+"carrier": "UPS"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T17:00:00Z"
 }
-•出参 2：此场景的 status = sample_shipped，提醒商家验证 Brief（substep=brief.remind），需要后端传入 brief相关信息到 payload.text里
+}
+}
+
+出参 2：此场景的 status = sample_shipped，提醒商家验证 Brief（substep=brief.remind），需要后端传入 brief相关信息到 payload.text里
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_2001",
-    "campaignkey": "c_700",
-    "creator_id": "cr_555",
-    "status": "sample_shipped",
-    "dispatch": {
-      "reason_code": "BRAND_PING",
-      "reason_detail": "Reminded brand in Feishu group to validate Brief."
-    },
-    "message": {
-      "subject": "",
-      "body_text": "Please validate the Brief for creator cr_555. Sensitive information has been removed.",
-      "body_html": "<p>Please validate the Brief for creator cr_555. Sensitive information has been removed.</p>",
-      "channel": "feishu",
-      "provider": "feishu_im",
-      "chat_id": "chat_abc"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T17:05:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_2001",
+"campaignkey": "c_700",
+"creator_id": "cr_555",
+"status": "sample_shipped",
+"dispatch": {
+"reason_code": "BRAND_PING",
+"reason_detail": "Reminded brand in Feishu group to validate Brief."
+},
+"message": {
+"subject": "",
+"body_text": "Please validate the Brief for creator cr_555. Sensitive information has been removed.",
+"body_html": "<p>Please validate the Brief for creator cr_555. Sensitive information has been removed.</p>",
+"channel": "feishu",
+"provider": "feishu_im",
+"chat_id": "chat_abc"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T17:05:00Z"
 }
-•出参 3：此场景的 status = sample_shipped，检查 Brief 是否含有敏感词，并转成英文（substep=brief.check），需要后端传入 brief相关信息到 payload.text里
+}
+}
+
+出参 3：此场景的 status = sample_shipped，检查 Brief 是否含有敏感词，并转成英文（substep=brief.check），需要后端传入 brief相关信息到 payload.text里
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_2001",
-    "campaignkey": "c_700",
-    "creator_id": "cr_555",
-    "status": "sample_shipped",
-    "dispatch": {
-      "reason_code": "CLARIFY",
-      "reason_detail": "Verified Brief and confirmed it is the latest version."
-    },
-    "parsed": {
-      "brief_version": "v3",
-      "is_latest": true
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T17:10:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_2001",
+"campaignkey": "c_700",
+"creator_id": "cr_555",
+"status": "sample_shipped",
+"dispatch": {
+"reason_code": "CLARIFY",
+"reason_detail": "Verified Brief and confirmed it is the latest version."
+},
+"parsed": {
+"brief_version": "v3",
+"is_latest": true
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T17:10:00Z"
 }
-•出参 4：通知达人已发货 + ETA（substep=notify_creator）附产品brief，把上游ai 解析好的 brief message 传给payload.text
+}
+}
+
+出参 4：通知达人已发货 + ETA（substep=notify_creator）附产品brief，把上游ai 解析好的 brief message 传给payload.text
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_2001",
-    "campaignkey": "c_700",
-    "creator_id": "cr_555",
-    "status": "sample_shipped",
-    "dispatch": {
-      "reason_code": "SHIPMENT_NOTIFY_CREATOR",
-      "reason_detail": "Notified creator about shipment and ETA."
-    },
-    "message": {
-      "subject": "Your sample has been shipped",
-      "body_text": "Hi, your product sample has been shipped via UPS. Tracking No: 1Z999AA10123456784. Estimated delivery: 2025-09-06.",
-      "body_html": "<p>Hi, your product sample has been shipped via UPS.</p><p>Tracking No: 1Z999AA10123456784<br/>Estimated delivery: 2025-09-06</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T17:15:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_2001",
+"campaignkey": "c_700",
+"creator_id": "cr_555",
+"status": "sample_shipped",
+"dispatch": {
+"reason_code": "SHIPMENT_NOTIFY_CREATOR",
+"reason_detail": "Notified creator about shipment and ETA."
+},
+"message": {
+"subject": "Your sample has been shipped",
+"body_text": "Hi, your product sample has been shipped via UPS. Tracking No: 1Z999AA10123456784. Estimated delivery: 2025-09-06.",
+"body_html": "<p>Hi, your product sample has been shipped via UPS.</p><p>Tracking No: 1Z999AA10123456784<br/>Estimated delivery: 2025-09-06</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T17:15:00Z"
 }
-•出参（失败示例：tracking 无法解析）
+}
+}
+
+出参（失败示例：tracking 无法解析）
+
 JSON
 {
-  "ok": false,
-  "error": {
-    "ticket_id": "t_2001",
-    "code": "SHIPPING_STATUS_FAILED",
-    "message": "Failed to parse tracking number from merchant reply."
-  }
+"ok": false,
+"error": {
+"ticket_id": "t_2001",
+"code": "SHIPPING_STATUS_FAILED",
+"message": "Failed to parse tracking number from merchant reply."
 }
+}
+
 第十五步：已到货
+
 目标：提醒达人需尽快返草稿
+
 调用API：直接通过Tracking No获取样品状态https://tools.usps.com/go/TrackConfirmAction
 tap通过Tracking No获取样品状态:https://partner.tiktokshop.com/api/logistics/track/get
-发送邮件到收件人或列表:POST https://campaigns.zoho.com/api/v1.1/transmission 
+
+发送邮件到收件人或列表:POST https://campaigns.zoho.com/api/v1.1/transmission
+
 获取邮件:GET https://desk.zoho.com/api/v1/tickets/{ticket_id}/conversations?limit=10
+
 执行逻辑：批量操作，查询推广链接状态接口。
-1.样品运输追踪(通过Tracking No获取样品状态)，有线下寄样和 TAP后台两种方式
-2.询问达人是否已收到样品(发送邮件到收件人或列表)
-3.每天提醒达人,系统显示已到货，达人有回复邮件即trigger ai解析邮件内容
-4.达人回复已到货更新达人Status为已到货(SampleDelivered)
-5.邮件提醒达人+7天内需返草稿
-6.+3天后达达人邮件未返草稿?提醒达人截止日内需返草稿
-7.+7天后达达人邮件未返草稿?提醒达人需尽快返草稿，陈述不履约后果
-8.发货产品表(记录商家达人的产品):达人,商家,产品,时间,状态,邮寄地址,brief,Tracking No,eta
-AI API 
-•需求：
-1.输入 样品信息 template_key  输出 询问达人的邮件 
+
+样品运输追踪(通过Tracking No获取样品状态)，有线下寄样和 TAP后台两种方式
+
+询问达人是否已收到样品(发送邮件到收件人或列表)
+
+每天提醒达人,系统显示已到货，达人有回复邮件即trigger ai解析邮件内容
+
+达人回复已到货更新达人Status为已到货(SampleDelivered)
+
+邮件提醒达人+7天内需返草稿
+
++3天后达达人邮件未返草稿?提醒达人截止日内需返草稿
+
++7天后达达人邮件未返草稿?提醒达人需尽快返草稿，陈述不履约后果
+
+发货产品表(记录商家达人的产品):达人,商家,产品,时间,状态,邮寄地址,brief,Tracking No,eta
+
+AI API
+
+需求：
+
+1.输入 样品信息 template_key 输出 询问达人的邮件
+
 2.输入 template_key 输出 提醒达人的邮件
+
 3.输入 达人有回复邮件 输出 确认是否已经到货
+
 4.输入 确认是否已经到货 输出 更新的status
+
 5.输入 tracking:substep 有无达人回复 达人的回复邮件（if 有） 输出 是否有草稿 提取的草稿
-6.输入 tracking:substep 是否有草稿 提取的草稿 template_key 输出 提醒达人的邮件 
-•AI 接口：POST /ai/agent/reply
-•触发：status 从 shipment_awaiting 转到 sample_delivered （由达人回复email来判断status是否更新）
-•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-•出参1 :  发email给达人确认是否到货（payload.text is null)
-JSON
-{
-  "ok": true,
-  "data": {
-    "ticket_id": "t_2002",
-    "campaignkey": "c_800",
-    "creator_id": "cr_321",
-    "status": "shipment_awaiting",
-    "dispatch": {
-      "reason_code": "SAMPLE_RECIEVED",
-      "reason_detail": "Ask if recived the sample."
-    },
-    "message": {
-      "subject": "Your sample has been delievered",
-      "body_text": "Hi, your product sample has been delievered. Do you recive them? Remind the influencer that the system shows the goods have arrived. Keep an eye on mailbox",
-      "body_html": "<p>Hi, your product sample has been delievered. Do you recive them? Remind the influencer that the system shows the goods have arrived. Keep an eye on mailbox</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T16:05:00Z"
-    }
-  }
-}·
-•出参2 : 达人回复邮件，分析是否收到货，收到货则更新status并提醒商家返回草稿，回复邮件传入payload.text
-JSON
-{
-  "ok": true,
-  "data": {
-    "ticket_id": "t_2002",
-    "campaignkey": "c_800",
-    "creator_id": "cr_321",
-    "status": "sample_delivered",
-    "dispatch": {
-      "reason_code": "SAMPLE_RECIEVED",
-      "reason_detail": "Ask if recived the sample."
-    },
-    "message": {
-      "subject": "Your sample has been delievered",
-      "body_text": "Hi, your product sample has been delievered. Do you recive them? Remind the influencer that the system shows the goods have arrived. Keep an eye on mailbox",
-      "body_html": "<p>Hi, your product sample has been delievered. Do you recive them? Remind the influencer that the system shows the goods have arrived. Keep an eye on mailbox</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T16:05:00Z"
-    }
-  }
-}·
-•出参3 : 达人回复邮件，分析是否收到货，未收到货，提醒达人系统显示已到货，持续关注mailbox 
-JSON
 
+6.输入 tracking:substep 是否有草稿 提取的草稿 template_key 输出 提醒达人的邮件
 
-•出参2 : 达人有回复邮件，解析达人邮件收到货 → 提取草稿链接 (if 回复带了 draft，则更改status)
+AI 接口：POST /ai/agent/reply
+
+触发：status 从 shipment_awaiting 转到 sample_delivered （由达人回复email来判断status是否更新）
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+出参1 : 发email给达人确认是否到货（payload.text is null)
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_2004",
-    "campaignkey": "c_800",
-    "creator_id": "cr_321",
-    "status": "draft_submitted",
-    "dispatch": {
-      "reason_code": "PARSE",
-      "reason_detail": "Extracted draft link from creator reply."
-    },
-    "parsed": {
-      "draft_link": "https://drive.google.com/file/d/abc123",
-      "caption": "Check out this video draft..."
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T16:15:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_2002",
+"campaignkey": "c_800",
+"creator_id": "cr_321",
+"status": "shipment_awaiting",
+"dispatch": {
+"reason_code": "SAMPLE_RECIEVED",
+"reason_detail": "Ask if recived the sample."
+},
+"message": {
+"subject": "Your sample has been delievered",
+"body_text": "Hi, your product sample has been delievered. Do you recive them? Remind the influencer that the system shows the goods have arrived. Keep an eye on mailbox",
+"body_html": "<p>Hi, your product sample has been delievered. Do you recive them? Remind the influencer that the system shows the goods have arrived. Keep an eye on mailbox</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T16:05:00Z"
 }
-•出参3 : 到货后 + 但3 天内回复的邮件里没有提交草稿，则催draft
+}
+}·
+
+出参2 : 达人回复邮件，分析是否收到货，收到货则更新status并提醒商家返回草稿，回复邮件传入payload.text
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_2003",
-    "campaignkey": "c_800",
-    "creator_id": "cr_321",
-    "status": "sample_delivered",
-    "dispatch": {
-      "reason_code": "DRAFT_REMINDER_D3",
-      "reason_detail": "3 days after delivery, reminded creator to submit draft."
-    },
-    "message": {
-      "subject": "Reminder: Please submit your draft",
-      "body_text": "Hi, it's been 3 days since you received the sample. Please remember to submit your draft as soon as possible.",
-      "body_html": "<p>Hi, it's been 3 days since you received the sample. Please remember to submit your draft as soon as possible.</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T16:10:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_2002",
+"campaignkey": "c_800",
+"creator_id": "cr_321",
+"status": "sample_delivered",
+"dispatch": {
+"reason_code": "SAMPLE_RECIEVED",
+"reason_detail": "Ask if recived the sample."
+},
+"message": {
+"subject": "Your sample has been delievered",
+"body_text": "Hi, your product sample has been delievered. Remind return the draft",
+"body_html": "<p>Hi, your product sample has been delievered. Remind return the draft</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T16:05:00Z"
 }
-•出参4 : 到货后 +7天，达人仍未返稿 → 发责任提醒邮件
+}
+}·
+
+出参3 : 达人回复邮件，分析是否收到货，未收到货，提醒达人系统显示已到货，持续关注mailbox
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_2006",
-    "campaignkey": "c_800",
-    "creator_id": "cr_321",
-    "status": "sample_delivered",
-    "dispatch": {
-      "reason_code": "DRAFT_REMINDER_D7",
-      "reason_detail": "7 days after delivery, reminded creator to submit draft with responsibility warning."
-    },
-    "message": {
-      "subject": "Urgent: Draft submission required",
-      "body_text": "Hi, it has been 7 days since you received the sample. Please submit your draft immediately. Failure to do so may affect future collaborations.",
-      "body_html": "<p>Hi, it has been 7 days since you received the sample. Please submit your draft immediately. Failure to do so may affect future collaborations.</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-04T16:40:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_2002",
+"campaignkey": "c_800",
+"creator_id": "cr_321",
+"status": "shipment_awaiting",
+"dispatch": {
+"reason_code": "SAMPLE_RECIEVED",
+"reason_detail": "Ask if recived the sample."
+},
+"message": {
+"subject": "Your sample has been delievered",
+"body_text": "Remind the influencer that the system shows the goods have arrived. Keep an eye on mailbox",
+"body_html": "<p>Remind the influencer that the system shows the goods have arrived. Keep an eye on mailbox</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T16:05:00Z"
 }
-•出参（失败）定时提醒超过7天仍为收到达人邮件，转人工
+}
+}·
+
+出参4 : 到货后 + 但3 天内回复的邮件里没有提交草稿，则催draft
+
 JSON
 {
-  "ok": false,
-  "error": {
-    "ticket_id": "t_2005",
-    "code": "HUMAN_REVIEW",
-    "message": "No reply received from creator after 7 days of delivery reminders. Escalated to manual handling."
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_2003",
+"campaignkey": "c_800",
+"creator_id": "cr_321",
+"status": "sample_delivered",
+"dispatch": {
+"reason_code": "DRAFT_REMINDER_D3",
+"reason_detail": "3 days after delivery, reminded creator to submit draft."
+},
+"message": {
+"subject": "Reminder: Please submit your draft",
+"body_text": "Hi, it's been 3 days since you received the sample. Please remember to submit your draft as soon as possible.",
+"body_html": "<p>Hi, it's been 3 days since you received the sample. Please remember to submit your draft as soon as possible.</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T16:10:00Z"
 }
+}
+}
+
+出参5 : 到货后 +7天，达人仍未返稿 → 发责任提醒邮件
+
+JSON
+{
+"ok": true,
+"data": {
+"ticket_id": "t_2006",
+"campaignkey": "c_800",
+"creator_id": "cr_321",
+"status": "sample_delivered",
+"dispatch": {
+"reason_code": "DRAFT_REMINDER_D7",
+"reason_detail": "7 days after delivery, reminded creator to submit draft with responsibility warning."
+},
+"message": {
+"subject": "Urgent: Draft submission required",
+"body_text": "Hi, it has been 7 days since you received the sample. Please submit your draft immediately. Failure to do so may affect future collaborations.",
+"body_html": "<p>Hi, it has been 7 days since you received the sample. Please submit your draft immediately. Failure to do so may affect future collaborations.</p>",
+"channel": "email",
+"provider": "zoho_campaigns"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-04T16:40:00Z"
+}
+}
+}
+
+出参（失败）定时提醒超过7天仍为收到达人邮件，转人工
+
+JSON
+{
+"ok": false,
+"error": {
+"ticket_id": "t_2005",
+"code": "HUMAN_REVIEW",
+"message": "No reply received from creator after 7 days of delivery reminders. Escalated to manual handling."
+}
+}
+
 第十六步：已提交初稿
-目标：让达人按照按照商家需求进行修改
-调用API：获取邮件:GET https://desk.zoho.com/api/v1/tickets/{ticket_id}/conversations?limit=10
-飞书群聊:POST https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type={id_type}
-飞书多维表格:POST https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records
-发送邮件到收件人或列表:POST https://campaigns.zoho.com/api/v1.1/transmission 
-执行逻辑：
-1.达人邮件返回草稿(获取邮件)
-2.更新达人Status为已提交草稿(DraftSubmitted)
-3.达人提报表同步草稿(飞书多维表格)
-4.通知商家审核草稿(飞书群聊)
-5.商家审核完成
-6.商家未通过,通知达人修改要求(发送邮件到收件人或列表)(若2次修改需要加钱)
-7.稿件表(记录稿件的相关信息):达人,商家,产品,时间,状态,brief,发布时间,caption、hashtag，发布后需返视频链接&ads code,draft
-AI API 
-•需求：
-1.输入 tracking:substep？草稿 输出 更新的status
-2.输入 tracking:substep？草稿 输出 通知商家的审核邮件（如果未通过，商家提出修改要求）
-3.输入 tracking:substep？商家回复 输出 是否审核通过 修改要求
-4.输入  tracking:substep？审核不通过 修改要求 输出 通知达人的邮件 
-5.输入  tracking:substep 审核不通过 修改要求 输出 通知达人的邮件 
-•AI 接口：POST /ai/agent/reply
-•触发：
-•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
 
-•出参1： 根据delivery.substep=creator_message，消息来源是达人，进行沟通（有关修改，确认等）
+目标：让达人按照按照商家需求进行修改
+
+调用API：获取邮件:GET https://desk.zoho.com/api/v1/tickets/{ticket_id}/conversations?limit=10
+
+飞书群聊:POST https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type={id_type}
+
+飞书多维表格:POST https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records
+
+发送邮件到收件人或列表:POST https://campaigns.zoho.com/api/v1.1/transmission
+
+执行逻辑：
+
+达人邮件返回草稿(获取邮件)
+
+更新达人Status为已提交草稿(DraftSubmitted)
+
+达人提报表同步草稿(飞书多维表格)
+
+通知商家审核草稿(飞书群聊)
+
+商家审核完成
+
+商家未通过,通知达人修改要求(发送邮件到收件人或列表)(若2次修改需要加钱)
+
+稿件表(记录稿件的相关信息):达人,商家,产品,时间,状态,brief,发布时间,caption、hashtag，发布后需返视频链接&ads code,draft
+
+AI API
+
+需求：
+
+1.输入 tracking:substep？草稿 输出 更新的status
+
+2.输入 tracking:substep？草稿 输出 通知商家的审核邮件（如果未通过，商家提出修改要求）
+
+3.输入 tracking:substep？商家回复 输出 是否审核通过 修改要求
+
+4.输入 tracking:substep？审核不通过 修改要求 输出 通知达人的邮件
+
+5.输入 tracking:substep 审核不通过 修改要求 输出 通知达人的邮件
+
+AI 接口：POST /ai/agent/reply
+
+触发：
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+出参1： 根据status=sample_delivered ，达人有回复邮件，解析达人邮件收到货 → 提取草稿链接 (if 回复带了 draft，则更改status)
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_3101",
-    "campaignkey": "c_900",
-    "creator_id": "cr_456",
-    "status": "draft_submitted",
-    "dispatch": {
-      "reason_code": "CREATOR_DRAFT_SUBMITTED",
-      "reason_detail": "Creator submitted draft with link."
-    },
-    "parsed": {
-      "draft_link": "https://drive.google.com/file/d/abc123",
-      "caption": "Check out this draft..."
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-04T18:30:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_2004",
+"campaignkey": "c_800",
+"creator_id": "cr_321",
+"status": "draft_submitted",
+"dispatch": {
+"reason_code": "PARSE",
+"reason_detail": "Extracted draft link from creator reply."
+},
+"parsed": {
+"draft_link": "https://drive.google.com/file/d/abc123",
+"caption": "Check out this video draft..."
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T16:15:00Z"
 }
-•出参 2 ： 根据delivery.substep=merchant_message，消息来源是商家，要判断达人的draft 是否合格，不合格需要通知达人修改
-JSON
-{
-  "ok": true,
-  "data": {
-    "ticket_id": "t_3102",
-    "campaignkey": "c_900",
-    "creator_id": "cr_456",
-    "status": "draft_submitted",
-    "dispatch": {
-      "reason_code": "MERCHANT_FEEDBACK_REVISION",
-      "reason_detail": "Merchant requested changes, notifying creator."
-    },
-    "parsed": {
-      "approved": false,
-      "feedback": "Please shorten the video and add #NewArrival."
-    },
-    "message": {
-      "subject": "Revision Required: Please Update Your Draft",
-      "body_text": "Hi, the merchant requested changes: Please shorten the video and add #NewArrival.",
-      "body_html": "<p>Hi, the merchant requested changes:</p><p><b>Please shorten the video and add #NewArrival.</b></p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-04T18:35:00Z"
-    }
-  }
 }
-•出参 3 ： 根据delivery.substep=merchant_message，消息来源是商家，要判断达人的draft 是否合格，合格则更改status，并发email告知达人
-JSON
-{
-  "ok": true,
-  "data": {
-    "ticket_id": "t_3104",
-    "campaignkey": "c_900",
-    "creator_id": "cr_456",
-    "status": "draft_approved",
-    "dispatch": {
-      "reason_code": "MERCHANT_REVIEW_APPROVED",
-      "reason_detail": "Merchant approved the draft, notifying creator to proceed to posting."
-    },
-    "parsed": {
-      "approved": true
-    },
-    "message": {
-      "subject": "Draft Approved - Proceed to Posting",
-      "body_text": "Hi, your draft has been approved by the merchant. Please proceed with posting according to the schedule.",
-      "body_html": "<p>Hi, your draft has been <b>approved</b> by the merchant. Please proceed with posting according to the schedule.</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-04T18:50:00Z"
-    }
-  }
-} 
-•出参：失败
-JSON
-{
-  "ok": false,
-  "error": {
-    "ticket_id": "t_3103",
-    "code": "MESSAGE_PARSE_FAILED",
-    "message": "Failed to parse intent from merchant/creator message."
-  }
 }
+
+出参 2 ： status=draft_submitted & delivery.substep=merchant_message消息是要发给商家，判断达人的draft 是否合格，不合格需要通知达人修改（payload.text 存入的解析出来 的 draft link）
+
+JSON
+{
+"ok": true,
+"data": {
+"ticket_id": "t_3102",
+"campaignkey": "c_900",
+"creator_id": "cr_456",
+"status": "draft_submitted",
+"dispatch": {
+"reason_code": "MERCHANT_FEEDBACK",
+"reason_detail": "Merchant check the draft"
+},
+"message": {
+"subject": "",
+"body_text": "Hi, please check the draft from Creator",
+"body_html": "",
+"channel": "feishu",
+"provider": "feishu_group",
+"chat_id": "12345"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-04T18:35:00Z"
+}
+}
+}
+
+出参 3 ： status=draft_submitted & delivery.substep=merchant_message消息是要发给达人，分析message意图，如果审核未通过，拿到商家修改意见，让达人修改（payload.text 存入的是商家的信息）
+
+JSON
+{
+"ok": true,
+"data": {
+"ticket_id": "t_3102",
+"campaignkey": "c_900",
+"creator_id": "cr_456",
+"status": "draft_submitted",
+"dispatch": {
+"reason_code": "DRAFT_REVISION",
+"reason_detail": "Pleae revise the draft followed by these requirements"
+},
+"message": {
+"subject": "Revise your draft",
+"body_text": "Hi, please reivise xxxxx",
+"body_html": "Hi, please reivise xxxxx",
+"channel": "email",
+"provider": "zoho_campaigns",
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-04T18:35:00Z"
+}
+}
+}
+
+出参 4 ： status=draft_submitted & delivery.substep=merchant_message消息是要发给达人，分析message意图，如果审核通过，更改到下一个status, 并通知达人可发布，附带商家所需达人发布时间、caption、hashtag，发布后需返视频链接&ads code （payload.text 里需要带 相关信息)
+
+JSON
+{
+"ok": true,
+"data": {
+"ticket_id": "t_3102",
+"campaignkey": "c_900",
+"creator_id": "cr_456",
+"status": "post_pending",
+"dispatch": {
+"reason_code": "DRAFT_ACCEPT",
+"reason_detail": "xxxx"
+},
+"message": {
+"subject": "Revise your draft",
+"body_text": "Hi, xxxxx",
+"body_html": "Hi, xxxxx",
+"channel": "email",
+"provider": "zoho_campaigns",
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-04T18:35:00Z"
+}
+}
+}
+
+出参：失败
+
+JSON
+{
+"ok": false,
+"error": {
+"ticket_id": "t_3103",
+"code": "HUMAN_REVIEW_REQUIRED",
+"message": "Failed to parse intent from merchant/creator message."
+}
+}
+
 第十七步：待发布
+
 目标：更新状态为待发布
-调用API：发送邮件到收件人或列表:POST https://campaigns.zoho.com/api/v1.1/transmission 
+
+调用API：发送邮件到收件人或列表:POST https://campaigns.zoho.com/api/v1.1/transmission
+
 执行逻辑：
-1.提醒商家在达人提报表里填写相关信息（达人发布时间，caption，hashtag）
-2.发邮件通知达人可发布，附带商家所需达人发布时间从提报表中获取、caption、hashtag，发布后需返视频链接&ads code
-3.更新达人Status为待发布(PostPending)
-4.稿件表(记录稿件的相关信息):达人,商家,产品,时间,状态,brief,发布时间,caption、hashtag，发布后需返视频链接&ads code,draft
-AI API 
-•需求：
-1.输入 tracking:substep？达人提报表里需填写的字段 输出 提醒商家的邮件（还未填写的信息进行填写） 
+
+提醒商家在达人提报表里填写相关信息（达人发布时间，caption，hashtag）
+
+发邮件通知达人可发布，附带商家所需达人发布时间从提报表中获取、caption、hashtag，发布后需返视频链接&ads code
+
+更新达人Status为待发布(PostPending)
+
+稿件表(记录稿件的相关信息):达人,商家,产品,时间,状态,brief,发布时间,caption、hashtag，发布后需返视频链接&ads code,draft
+
+AI API
+
+需求：
+
+1.输入 tracking:substep？达人提报表里需填写的字段 输出 提醒商家的邮件（还未填写的信息进行填写）
+
 2.输入 tracking:substep？ 商家所需达人发布时间、caption、hashtag，发布后需返视频链接&ads code 输出 通知达人的邮件 更新的status
-•AI 接口：POST /ai/agent/reply
-•触发：
- status= post_pending & delivery.substep = post.remind_brand ，提醒商家填写表格
- status= post_pending & delivery.substep = post.notify_creato，通知达人准备发布
-•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-•出参 1：提醒商家填写提报表  (delivery.substep = post.remind_brand )
+
+AI 接口：POST /ai/agent/reply
+
+触发：
+
+status= post_pending & delivery.substep = post.remind_brand ，提醒商家填写表格
+
+status= post_pending & delivery.substep = post.notify_creato，通知达人准备发布
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+出参 ：当status=post_pending, 并拿到达人回复邮件，提取相应的 ads code & video link，并告知达人准备发布 (delivery.substep = post.get_adscode ), status 更新成posted
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_3001",
-    "campaignkey": "c_900",
-    "creator_id": "cr_456",
-    "status": "post_pending",
-    "dispatch": {
-      "reason_code": "BRAND_PING",
-      "reason_detail": "Reminded brand to fill in caption/hashtag before creator can post."
-    },
-    "message": {
-      "subject": "Action Required: Complete posting details",
-      "body_text": "Please update the caption and hashtags in the campaign record so the creator can proceed with posting.",
-      "body_html": "<p>Please update the caption and hashtags in the campaign record so the creator can proceed with posting.</p>",
-      "channel": "feishu",
-      "provider": "feishu_im",
-      "chat_id": "123456"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T17:30:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_3002",
+"campaignkey": "c_900",
+"creator_id": "cr_456",
+"status": "posted",
+"dispatch": {
+"reason_code": "POST_READY",
+"reason_detail": "Notified creator with posting deadline and required caption/hashtags."
+},
+"parsed": {
+"video_link": "https://drive.google.com/file/d/abc123",
+"ads_code": "Check out this video draft..."
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T17:35:00Z"
 }
-•出参 2：通知达人准备发布 (delivery.substep = post.notify_creato )
+}
+}
+
+出参（失败）达人未返回 ads code & video link或者达人未发布
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_3002",
-    "campaignkey": "c_900",
-    "creator_id": "cr_456",
-    "status": "post_pending",
-    "dispatch": {
-      "reason_code": "POST_READY",
-      "reason_detail": "Notified creator with posting deadline and required caption/hashtags."
-    },
-    "message": {
-      "subject": "Ready to publish your content",
-      "body_text": "Hi, your draft has been approved. Please post by 2025-09-10 using the caption and hashtags provided, and share the video link with us along with the Ads Code.",
-      "body_html": "<p>Hi, your draft has been approved. Please post by <b>2025-09-10</b> using the caption and hashtags provided, and share the video link with us along with the Ads Code.</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T17:35:00Z"
-    }
-  }
+"ok": false,
+"error": {
+"ticket_id": "t_3001",
+"code": "ADSCODE_FAILED",
+"message": "Failed to get ads code & video link"
 }
-•出参（失败）
-JSON
-{
-  "ok": false,
-  "error": {
-    "ticket_id": "t_3001",
-    "code": "GENERATION_FAILED",
-    "message": "Failed to generate posting reminder email due to LLM timeout."
-  }
 }
+
 第十八步：已发布
+
 目标：更新状态为待发布
+
 调用API：飞书多维表格:POST https://open.feishu.cn/open-apis/bitable/v1/apps/{app_token}/tables/{table_id}/records
+
 获取邮件:GET https://desk.zoho.com/api/v1/tickets/{ticket_id}/conversations?limit=10
+
 飞书群聊: POST https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type={id_type}
+
 执行逻辑：
-1.确认达人是否按时发布，如果不按时的话，多次提醒
-2.达人发布，获取达人邮件（包含返回视频链接&ads code(ai提取)）
-3.更新达人Status为已发布(Posted)
-4.同步达人提报表
-5.通知商家达人已发布(飞书群聊)
-6.status:Post Pending->Posted
-7.end的status
-8.稿件表(记录稿件的相关信息):达人,商家,产品,时间,状态,brief,发布时间,caption、hashtag，发布后需返视频链接&ads code,draft
-AI API 
-•需求：
+
+确认达人是否按时发布，如果不按时的话，多次提醒
+
+达人发布，获取达人邮件（包含返回视频链接&ads code(ai提取)）
+
+更新达人Status为已发布(Posted)
+
+同步达人提报表
+
+通知商家达人已发布(飞书群聊)
+
+status:Post Pending->Posted
+
+end的status
+
+稿件表(记录稿件的相关信息):达人,商家,产品,时间,状态,brief,发布时间,caption、hashtag，发布后需返视频链接&ads code,draft
+
+AI API
+
+需求：
+
 1.输入 template_key 输出 提醒的邮件
+
 1.输入 达人邮件 输出 视频链接&ads code 更新status
+
 2.输入 template_key 输出 通知商家的邮件 更新status
-•AI 接口：POST /ai/agent/reply
-•触发：status=posted
-•入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep,  payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
-•出参 1：达人已经发布 但没有 ads code & 视频link，需提醒达人提交
+
+AI 接口：POST /ai/agent/reply
+
+触发：status=posted
+
+入参：ticket_id, campaignkey, creator_id, status，delivery.channel, delivery.provider, delivery.chat_id, delivery.template_key, delivery.substep, payload.text, payload.brand, payload.creator, payload.history, payload.pricing_rule, payload.tap, payload.logistics, payload.posted_info, payload.feedback
+
+出参 1：status=posted，提醒商家填写提报表 (delivery.substep = post.remind_brand )
+
 JSON
 {
-  "ok": true,
-  "data": {
-    "ticket_id": "t_4001",
-    "campaignkey": "c_1000",
-    "creator_id": "cr_567",
-    "status": "post_pending",
-    "dispatch": {
-      "reason_code": "POST_INFO_REMINDER",
-      "reason_detail": "Reminded creator to upload ads code and video link."
-    },
-    "message": {
-      "subject": "Reminder: Please publish your content",
-      "body_text": "Hi, this is a friendly reminder to publish your video by 2025-09-12 and share the link and Ads Code with us.",
-      "body_html": "<p>Hi, this is a friendly reminder to publish your video by <b>2025-09-12</b> and share the link and Ads Code with us.</p>",
-      "channel": "email",
-      "provider": "zoho_campaigns"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T18:00:00Z"
-    }
-  }
+"ok": true,
+"data": {
+"ticket_id": "t_3001",
+"campaignkey": "c_900",
+"creator_id": "cr_456",
+"status": "posted",
+"dispatch": {
+"reason_code": "BRAND_PING",
+"reason_detail": "Reminded brand to fill in caption/hashtag before creator can post."
+},
+"message": {
+"subject": "Action Required: Complete posting details",
+"body_text": "Please update the caption and hashtags in the campaign record so the creator can proceed with posting.",
+"body_html": "<p>Please update the caption and hashtags in the campaign record so the creator can proceed with posting.</p>",
+"channel": "feishu",
+"provider": "feishu_im",
+"chat_id": "123456"
+},
+"model_meta": {
+"ver": "langgraph:v0.3+llm",
+"ts": "2025-09-03T17:30:00Z"
 }
-•出参 2：解析达人已发布的邮件（提取视频链接 & Ads Code）, 并且 提醒达人提报
-JSON
-{
-  "ok": true,
-  "data": {
-    "ticket_id": "t_4002",
-    "campaignkey": "c_1000",
-    "creator_id": "cr_567",
-    "status": "posted",
-    "dispatch": {
-      "reason_code": "PUBLISH_CAPTURE",
-      "reason_detail": "Extracted video link and Ads Code from creator reply."
-    },
-    "parsed": {
-      "video_link": "https://www.tiktok.com/@creator/video/123456",
-      "ads_code": "ABC789"
-    },
-    "message": {
-      "subject": "Remind for submitting",
-      "body_text": "Creator cr_567 has published the campaign content. Video link and Ads Code recorded.",
-      "body_html": "",
-      "channel": "feishu",
-      "provider": "feishu_im",
-      "chat_id": "123456"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-03T18:05:00Z"
-    }
-  }
 }
-•出参 3：通知商家达人已经发布 （status=posted 时再去调用ai，后端可以给ai 传一个 delivery.substep=‘merchant_notify’）
-JSON
-{
-  "ok": true,
-  "data": {
-    "ticket_id": "t_4003",
-    "campaignkey": "c_1000",
-    "creator_id": "cr_567",
-    "status": "posted",
-    "dispatch": {
-      "reason_code": "MERCHANT_NOTIFY_PUBLISHED",
-      "reason_detail": "Notified merchant that the creator has published the campaign content."
-    },
-    "message": {
-      "subject": "",
-      "body_text": "The creator has published the campaign content. Video link and Ads Code have been recorded in the system.",
-      "body_html": "",
-      "channel": "feishu_group",
-      "provider": "feishu"
-    },
-    "model_meta": {
-      "ver": "langgraph:v0.3+llm",
-      "ts": "2025-09-04T19:00:00Z"
-    }
-  }
 }
-•出参（失败场景）
+
+出参（失败场景）
+
 JSON
 {
-  "ok": false,
-  "error": {
-    "ticket_id": "t_4001",
-    "code": "PARSE_FAILED",
-    "message": "Could not extract video link or Ads Code from creator email."
-  }
+"ok": false,
+"error": {
+"ticket_id": "t_4001",
+"code": "HUMAN_REVIEW_REQUIRED",
+"message": "xxxx."
+}
 }
