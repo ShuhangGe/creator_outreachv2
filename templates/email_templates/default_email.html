@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Update on your collaboration</title>
+</head>
+<body>
+    <p>Hi {{ creator_id }},</p>
+    
+    <p>We wanted to update you on your collaboration status.</p>
+    
+    <p>{{ reason_detail | default('Thank you for your continued partnership with us.') }}</p>
+    
+    <p>If you have any questions, please don't hesitate to reach out.</p>
+    
+    <p>Best regards,<br/>
+    The {{ brand_name | default('Brand') }} Team</p>
+</body>
+</html>

@@ -1,0 +1,102 @@
+{
+  "type": "object",
+  "properties": {
+    "ok": {
+      "type": "boolean",
+      "description": "请求是否成功"
+    },
+    "data": {
+      "type": ["object", "null"],
+      "properties": {
+        "ticket_id": {"type": ["string", "null"]},
+        "campaignkey": {"type": "string"},
+        "creator_id": {"type": "string"},
+        "status": {
+          "type": "string",
+          "enum": ["connecting", "negotiating", "sample_requesting", "shipment_awaiting", "sample_shipped", "sample_delivered", "draft_submitted", "post_pending", "posted", "end"]
+        },
+        "dispatch": {
+          "type": "object",
+          "properties": {
+            "reason_code": {
+              "type": "string",
+              "enum": [
+                "ASK_QUOTE", "NEGOTIATION_ACCEPT", "PARSE", "DECLINE", 
+                "CONTACT_REQUEST", "SAMPLE_INVITE", "BRAND_PING", 
+                "SHIPMENT_NOTIFY_CREATOR", "DRAFT_REVISION", "DRAFT_ACCEPT", 
+                "POST_READY", "COUNTER_OFFER", "SAMPLE_RECEIVED", 
+                "DRAFT_REMINDER_D3", "DRAFT_REMINDER_D7", "MERCHANT_FEEDBACK", "CLARIFY"
+              ]
+            },
+            "reason_detail": {"type": "string"}
+          },
+          "required": ["reason_code", "reason_detail"],
+          "additionalProperties": false
+        },
+        "parsed": {
+          "type": ["object", "null"],
+          "properties": {
+            "quote_price": {"type": ["number", "null"]},
+            "currency": {"type": ["string", "null"]},
+            "tracking_no": {"type": ["string", "null"]},
+            "carrier": {"type": ["string", "null"]},
+            "draft_link": {"type": ["string", "null"]},
+            "video_link": {"type": ["string", "null"]},
+            "ads_code": {"type": ["string", "null"]},
+            "brief_version": {"type": ["string", "null"]},
+            "is_latest": {"type": ["boolean", "null"]}
+          },
+          "additionalProperties": true
+        },
+        "message": {
+          "type": ["object", "null"],
+          "properties": {
+            "subject": {"type": "string"},
+            "body_text": {"type": "string"},
+            "body_html": {"type": "string"},
+            "channel": {
+              "type": "string",
+              "enum": ["email", "feishu", "whatsapp"]
+            },
+            "provider": {
+              "type": "string",
+              "enum": ["zoho_campaigns", "feishu_im", "whatsapp_cloud"]
+            }
+          },
+          "required": ["subject", "body_text", "body_html", "channel", "provider"],
+          "additionalProperties": false
+        },
+        "model_meta": {
+          "type": "object",
+          "properties": {
+            "ver": {"type": "string"},
+            "ts": {"type": "string"}
+          },
+          "required": ["ver", "ts"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["ticket_id", "campaignkey", "creator_id", "status", "dispatch", "model_meta"],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": ["object", "null"],
+      "properties": {
+        "ticket_id": {"type": ["string", "null"]},
+        "code": {
+          "type": "string",
+          "enum": [
+            "INVALID_INPUT", "UNSUPPORTED_STATUS", "GENERATION_FAILED", 
+            "TAP_FAILED", "SHIPPING_STATUS_FAILED", "HUMAN_REVIEW_REQUIRED", 
+            "ADSCODE_FAILED", "INTERNAL_ERROR", "HUMAN_REVIEW"
+          ]
+        },
+        "message": {"type": "string"}
+      },
+      "required": ["code", "message"],
+      "additionalProperties": false
+    }
+  },
+  "required": ["ok"],
+  "additionalProperties": false
+}

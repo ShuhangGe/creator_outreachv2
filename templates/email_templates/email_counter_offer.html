@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Re: Collaboration proposal</title>
+</head>
+<body>
+    <p>Hi {{ creator_id }},</p>
+    
+    <p>Thank you for your quote of ${{ quote_price }}.</p>
+    
+    <p>Based on our current budget, we can proceed at <strong>${{ counter_price }}</strong> for {{ content_type | default('one video') }}.</p>
+    
+    <p>If that works for you, we can move forward immediately with the collaboration.</p>
+    
+    <p>Please let us know your thoughts.</p>
+    
+    <p>Best regards,<br/>
+    The {{ brand_name | default('Brand') }} Team</p>
+</body>
+</html>
